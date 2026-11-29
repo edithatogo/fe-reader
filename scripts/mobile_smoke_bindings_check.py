@@ -100,7 +100,7 @@ def require_snapshot() -> None:
         fail("mobile snapshot stability must be preview")
     if snapshot.get("mutation_policy") != "read_only_or_plan_only":
         fail("mobile snapshot must remain read_only_or_plan_only")
-    if snapshot.get("source_snapshot") != str(UNIFFI_SNAPSHOT.relative_to(ROOT)):
+    if snapshot.get("source_snapshot") != UNIFFI_SNAPSHOT.relative_to(ROOT).as_posix():
         fail("mobile snapshot must reference the UniFFI facade snapshot")
     if snapshot.get("supports_apply") is not False:
         fail("mobile snapshot must not support apply in Wave 0")
