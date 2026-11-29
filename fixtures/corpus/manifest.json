@@ -14,6 +14,20 @@
         "parser_error": true,
         "page_count": null
       }
+    },
+    {
+      "id": "hello-text",
+      "path": "fixtures/corpus/basic/hello-text.pdf",
+      "category": "basic",
+      "risk_tags": [
+        "basic",
+        "text"
+      ],
+      "expected_behavior": {
+        "inspect_succeeds": true,
+        "parser_error": false,
+        "page_count": 1
+      }
     }
   ]
 }

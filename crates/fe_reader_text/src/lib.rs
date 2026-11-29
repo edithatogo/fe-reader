@@ -35,11 +35,17 @@ pub fn normalize_for_search(input: &str) -> String {
         .to_lowercase()
 }
 
+fn is_rtl_char(ch: char) -> bool {
+    matches!(ch as u32, 0x0590..=0x08FF | 0xFB1D..=0xFEFF)
+}
+
 /// Guesses whether a string contains strong right-to-left characters.
 #[must_use]
 pub fn detect_direction(input: &str) -> TextDirection {
-    let has_rtl = input.chars().any(|ch| matches!(ch as u32, 0x0590..=0x08FF));
-    let has_ltr = input.chars().any(|ch| ch.is_ascii_alphabetic());
+    let has_rtl = input.chars().any(is_rtl_char);
+    let has_ltr = input
+        .chars()
+        .any(|ch| ch.is_alphabetic() && !is_rtl_char(ch));
     match (has_ltr, has_rtl) {
         (true, true) => TextDirection::MixedOrUnknown,
         (false, true) => TextDirection::RightToLeft,
@@ -66,5 +72,11 @@ mod tests {
     #[test]
     fn detects_rtl_hint() {
         assert_eq!(detect_direction("שלום"), TextDirection::RightToLeft);
+    }
+
+    #[test]
+    fn detects_non_ascii_ltr_text() {
+        assert_eq!(detect_direction("résumé"), TextDirection::LeftToRight);
+        assert_eq!(detect_direction("日本語"), TextDirection::LeftToRight);
     }
 }

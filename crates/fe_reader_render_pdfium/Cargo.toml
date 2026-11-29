@@ -6,7 +6,5 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-anyhow.workspace = true
-pdfium-render.workspace = true
 fe_reader_render = { path = "../fe_reader_render" }
 fe_reader_pdf_model = { path = "../fe_reader_pdf_model" }

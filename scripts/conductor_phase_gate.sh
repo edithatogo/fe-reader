@@ -13,6 +13,16 @@ done
 
 echo "== Fe Reader phase gate: ${PHASE} =="
 
+run_jsonschema_python() {
+  if python3 -c "import jsonschema" >/dev/null 2>&1; then
+    python3 "$@"
+  elif command -v uv >/dev/null 2>&1; then
+    uv run --with jsonschema python3 "$@"
+  else
+    python3 "$@"
+  fi
+}
+
 if [[ "$AUTO_FIX" == "true" ]]; then
   cargo fmt --all || true
 fi
@@ -25,16 +35,17 @@ python3 scripts/repository_ci_cd_check.py
 python3 scripts/frontier_ci_check.py
 python3 scripts/ci_policy_check.py
 python3 scripts/supply_chain_contract_check.py
-python3 scripts/validate_schemas.py
-python3 scripts/operation_intent_contract_check.py
-python3 scripts/patch_plan_contract_check.py
-python3 scripts/pdf_model_contract_check.py
+run_jsonschema_python scripts/validate_schemas.py
+run_jsonschema_python scripts/adr_validate.py
+run_jsonschema_python scripts/operation_intent_contract_check.py
+run_jsonschema_python scripts/patch_plan_contract_check.py
+run_jsonschema_python scripts/pdf_model_contract_check.py
 python3 scripts/page_ops_contract_check.py
 python3 scripts/write_modes_contract_check.py
-python3 scripts/audit_receipt_contract_check.py
+run_jsonschema_python scripts/audit_receipt_contract_check.py
 python3 scripts/v8_static_contract_check.py
 bash scripts/v8_cli_smoke.sh
-python3 scripts/wave0_acceptance_check.py
+run_jsonschema_python scripts/wave0_acceptance_check.py
 python3 scripts/strict_mutation_contract_check.py
 python3 scripts/architecture_compliance_check.py --workspace-root .
 python3 scripts/corpus_manifest_validate.py

@@ -3,21 +3,31 @@
 ## Core
 
 - Rust 2024 by default with the latest verified stable toolchain; experimental/nightly work stays out of core.
+- One shared deterministic Rust PDF engine across all five OSes (macOS, Windows, Linux, Android, iOS); never split core parsing, redaction, or verification across per-OS native engines (`PDFKit`, `PdfRenderer`, `Windows.Data.Pdf`).
 - `lopdf = "0.40.0"`
-- `pdf-writer = "0.14.0"`
+- `hayro = "0.9.0"` (`Apache-2.0 OR MIT`, `#![forbid(unsafe_code)]`) — active pure-Rust PDF parser/interpreter/rasterizer in `fe_reader_render` across all 5 OSes and WASM.
+- `krilla` (built on `pdf-writer`) for high-level PDF generation and sanitizing rewrites.
 - `pdf_oxide = "0.3.47"` target/evaluate
-- `serde`, `serde_json`, `schemars`, `thiserror`, `anyhow`, `sha2`, `uuid`, `time`
+- `serde`, `serde_json`, `schemars`, `thiserror`, `anyhow`, `sha2`, `uuid`, `time` (dependencies are added to `Cargo.toml` only when implemented; no speculative unused dependencies).
+
+## Deterministic Search, Text & Jobs
+
+- `tantivy` for full-text search indexing (added when replacing Wave 0 in-memory span search).
+- `cosmic-text` + `unicode-bidi` for text shaping, BiDi, and font fallback.
+- `tokio_util::sync::CancellationToken` for async job cancellation when the job scheduler is wired up.
 
 ## Rendering
 
-- `pdfium-render = "0.9.1"` in `fe_reader_render_pdfium`
-- Optional later: `wgpu = "29.0.3"`, `vello = "0.8.0"`, `skia-safe = "0.93.1"`
+- `hayro = "0.9.0"` — active pure-Rust CPU rasterizer in `fe_reader_render` across all 5 OSes + WASM.
+- `pdfium-render = "0.9.1"` in `fe_reader_render_pdfium` (paired with `bblanchon/pdfium-binaries` across all 5 OSes when needed for encrypted/complex PDFs).
+- Optional later: `wgpu = "29.0.3"`, `vello = "0.8.0"`, `skia-safe = "0.93.1"` strictly behind frontier feature flags only when implemented.
 
 ## UI
 
-- Tauri v2 primary shell.
-- Svelte/TypeScript initial frontend.
-- Swift/Kotlin native wrappers where platform affordances require them.
+- **Model A (one shared UI + thin native OS hooks)** across macOS, Windows, Linux, Android, iOS, and Web/PWA:
+  - Primary: **Tauri v2 + Svelte/TypeScript + EmbedPDF** (`@embedpdf/pdfium` + `@embedpdf/viewer-svelte`, Apache-2.0) for WCAG 2.2 DOM accessibility and Web/PWA parity; heavy parsing, search, and verified mutations stay in Rust to stay within mobile WebView memory budgets.
+  - Thin native OS wrappers only (QuickLook, Explorer preview, D-Bus, Android Intents, iOS App Intents/Files) via `fe_reader_uniffi` and `fe_reader_c_abi`.
+  - Documented alternatives: **Flutter + `pdfrx` (MIT) + `flutter_rust_bridge`** if mobile native touch feel and large-PDF memory headroom later outweigh Web/PWA parity; **`gpui` + `gpui-pdf`** only as a desktop-only pure-Rust option (not 5-OS).
 
 ## Bindings
 

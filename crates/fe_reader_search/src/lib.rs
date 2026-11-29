@@ -5,6 +5,7 @@
 
 use fe_reader_pdf_model::{PageIndex, PdfRect, TextSpan};
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 
 /// Crate name exposed for smoke tests and workspace health checks.
 pub const CRATE_NAME: &str = env!("CARGO_PKG_NAME");
@@ -47,18 +48,21 @@ pub fn search_spans(spans: &[TextSpan], query: &SearchQuery) -> Vec<SearchHit> {
     };
     spans
         .iter()
-        .filter_map(|span| {
-            let haystack = if query.case_sensitive {
-                span.text.clone()
+        .flat_map(|span| {
+            let haystack: Cow<'_, str> = if query.case_sensitive {
+                Cow::Borrowed(span.text.as_str())
             } else {
-                span.text.to_lowercase()
+                Cow::Owned(span.text.to_lowercase())
             };
-            haystack.find(&needle).map(|char_offset| SearchHit {
-                page_index: span.page_index,
-                bbox: span.bbox,
-                text: span.text.clone(),
-                char_offset,
-            })
+            haystack
+                .match_indices(&needle)
+                .map(|(byte_idx, _)| SearchHit {
+                    page_index: span.page_index,
+                    bbox: span.bbox,
+                    text: span.text.clone(),
+                    char_offset: haystack[..byte_idx].chars().count(),
+                })
+                .collect::<Vec<_>>()
         })
         .collect()
 }
@@ -91,5 +95,26 @@ mod tests {
         );
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].page_index, PageIndex(2));
+    }
+
+    #[test]
+    fn finds_multiple_hits_with_utf8_char_offsets() {
+        let spans = vec![TextSpan {
+            page_index: PageIndex(0),
+            text: "€ a b a".to_string(),
+            bbox: PdfRect::new(0.0, 0.0, 10.0, 10.0),
+            reading_order: Some(0),
+            font_name: None,
+        }];
+        let hits = search_spans(
+            &spans,
+            &SearchQuery {
+                text: "a".to_string(),
+                case_sensitive: true,
+            },
+        );
+        assert_eq!(hits.len(), 2);
+        assert_eq!(hits[0].char_offset, 2);
+        assert_eq!(hits[1].char_offset, 6);
     }
 }

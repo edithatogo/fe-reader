@@ -36,12 +36,15 @@ pub const FE_READER_C_ABI_STATUS_UNSUPPORTED: c_int = 1;
 /// Status code reserved for mutation/apply attempts that this fallback does not expose.
 pub const FE_READER_C_ABI_STATUS_MUTATION_NOT_EXPOSED: c_int = 2;
 
+macro_rules! contract_json_literal {
+    () => {
+        r#"{"surface":"c_abi","crate":"fe_reader_c_abi","version":"0.1.0","stability":"preview","mutation_policy":"read_only_or_plan_only","csharp_strategy":"p_invoke_fallback","exports":["fe_reader_c_abi_version_major","fe_reader_c_abi_version_minor","fe_reader_c_abi_version_patch","fe_reader_c_abi_contract_json","fe_reader_c_abi_supports_apply","fe_reader_c_abi_supports_plan_only","fe_reader_c_abi_plan_noop_contract"],"notes":["No apply path is exposed in Wave 0.","C# wrappers must preserve OperationIntent -> PatchPlan -> Review/Policy -> Apply -> Verify -> AuditReceipt."]}"#
+    };
+}
+
 /// Static JSON contract exposed by the C ABI.
-pub const CONTRACT_JSON: &str = r#"{"surface":"c_abi","crate":"fe_reader_c_abi","version":"0.1.0","stability":"preview","mutation_policy":"read_only_or_plan_only","csharp_strategy":"p_invoke_fallback","exports":["fe_reader_c_abi_version_major","fe_reader_c_abi_version_minor","fe_reader_c_abi_version_patch","fe_reader_c_abi_contract_json","fe_reader_c_abi_supports_apply","fe_reader_c_abi_supports_plan_only","fe_reader_c_abi_plan_noop_contract"],"notes":["No apply path is exposed in Wave 0.","C# wrappers must preserve OperationIntent -> PatchPlan -> Review/Policy -> Apply -> Verify -> AuditReceipt."]}"#;
-const CONTRACT_JSON_NUL: &str = concat!(
-    r#"{"surface":"c_abi","crate":"fe_reader_c_abi","version":"0.1.0","stability":"preview","mutation_policy":"read_only_or_plan_only","csharp_strategy":"p_invoke_fallback","exports":["fe_reader_c_abi_version_major","fe_reader_c_abi_version_minor","fe_reader_c_abi_version_patch","fe_reader_c_abi_contract_json","fe_reader_c_abi_supports_apply","fe_reader_c_abi_supports_plan_only","fe_reader_c_abi_plan_noop_contract"],"notes":["No apply path is exposed in Wave 0.","C# wrappers must preserve OperationIntent -> PatchPlan -> Review/Policy -> Apply -> Verify -> AuditReceipt."]}"#,
-    "\0"
-);
+pub const CONTRACT_JSON: &str = contract_json_literal!();
+const CONTRACT_JSON_NUL: &str = concat!(contract_json_literal!(), "\0");
 
 /// C ABI risk level values.
 #[repr(u32)]

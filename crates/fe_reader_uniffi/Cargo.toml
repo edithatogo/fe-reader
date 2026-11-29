@@ -9,9 +9,5 @@ rust-version.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-anyhow.workspace = true
 uniffi.workspace = true
 fe_reader_core = { path = "../fe_reader_core" }
-
-[build-dependencies]
-uniffi.workspace = true

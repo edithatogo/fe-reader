@@ -16,11 +16,12 @@ Build the read-only diagnostics, safe-open and repair-planning layer for malform
 
 Deliver:
 
-- `contracts/rust/pdf_lab.rs`
-- `contracts/rust/recovery.rs`
-- `schemas/pdf-lab-session.schema.json`
-- `schemas/recovery-report.schema.json`
-- CLI command skeletons for `lab` and `repair`.
+- [x] `contracts/rust/pdf_lab.rs`
+- [x] `contracts/rust/recovery.rs`
+- [x] `schemas/pdf-lab-session.schema.json`
+- [x] `schemas/recovery-report.schema.json`
+- [x] CLI command for `lab` (read-only PDF lab + dangerous-action inspection).
+- [ ] CLI command skeleton for `repair`.
 
 ### T1 Object/page graph inspection
 

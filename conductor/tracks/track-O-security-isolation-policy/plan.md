@@ -2,16 +2,16 @@
 
 ## O0 Wave 0
 
-- Materialise `contracts/rust/security_policy.rs`.
-- Create `fe_reader_security` crate skeleton.
-- Add `templates/policy/default-security-policy.json`.
-- Add `scripts/security_policy_check.sh`.
+- [x] Materialise `contracts/rust/security_policy.rs`.
+- [x] Create `fe_reader_security` crate skeleton.
+- [x] Add `templates/policy/default-security-policy.json`.
+- [x] Add `scripts/security_policy_check.sh`.
 
 ## O1 Wave 1
 
-- Enforce read-only default for automation surfaces.
-- Add policy checks to CLI mutation paths.
-- Add PDF dangerous-action inspection types.
+- [x] Enforce read-only default for automation surfaces.
+- [ ] Add policy checks to CLI mutation paths.
+- [x] Add PDF dangerous-action inspection types.
 
 ## O2 Wave 3
 

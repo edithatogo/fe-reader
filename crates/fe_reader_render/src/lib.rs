@@ -7,8 +7,13 @@
 #![warn(missing_docs)]
 
 use fe_reader_pdf_model::{PageIndex, PdfRect};
+use hayro::hayro_interpret::util::TransformExt;
+use hayro::kurbo::Affine;
+use hayro::vello_cpu::color::palette::css::WHITE;
+use hayro::vello_cpu::{Pixmap, RasterizerSettings, RenderContext, Resources, TargetInit};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
+use std::sync::Arc;
 
 /// Crate name exposed for smoke tests and workspace health checks.
 pub const CRATE_NAME: &str = env!("CARGO_PKG_NAME");
@@ -94,6 +99,57 @@ impl RenderTileRequest {
         )
     }
 
+    /// Maximum pixel width or height for a single rendered tile.
+    const MAX_TILE_DIMENSION_PX: u32 = 16_384;
+    /// Maximum byte size for a single RGBA8 rendered tile (64 MiB).
+    const MAX_TILE_BYTES: usize = 64 * 1024 * 1024;
+
+    /// Computes validated pixel dimensions `(width, height)` for this tile request.
+    ///
+    /// # Errors
+    ///
+    /// Returns a render error if geometry or scale are non-finite, non-positive, or exceed limits.
+    pub fn pixel_dimensions(&self) -> Result<(u32, u32), RenderError> {
+        if !self.tile_rect.x.is_finite()
+            || !self.tile_rect.y.is_finite()
+            || !self.tile_rect.width.is_finite()
+            || !self.tile_rect.height.is_finite()
+            || !self.tile_rect.is_non_empty()
+        {
+            return Err(RenderError::invalid_request(
+                "tile_rect must be finite and non-empty",
+            ));
+        }
+        if !self.scale.is_finite() || self.scale <= 0.0 {
+            return Err(RenderError::invalid_request(
+                "scale must be positive and finite",
+            ));
+        }
+        let scaled_w = f64::from(self.tile_rect.width) * f64::from(self.scale);
+        let scaled_h = f64::from(self.tile_rect.height) * f64::from(self.scale);
+        if !scaled_w.is_finite()
+            || !scaled_h.is_finite()
+            || scaled_w > f64::from(Self::MAX_TILE_DIMENSION_PX)
+            || scaled_h > f64::from(Self::MAX_TILE_DIMENSION_PX)
+        {
+            return Err(RenderError::invalid_request(
+                "tile dimensions exceed maximum limit",
+            ));
+        }
+        let w = scaled_w.max(1.0) as u32;
+        let h = scaled_h.max(1.0) as u32;
+        let byte_len = (w as usize)
+            .checked_mul(h as usize)
+            .and_then(|px| px.checked_mul(4))
+            .ok_or_else(|| RenderError::invalid_request("tile byte size overflow"))?;
+        if byte_len > Self::MAX_TILE_BYTES {
+            return Err(RenderError::invalid_request(
+                "tile byte size exceeds maximum limit",
+            ));
+        }
+        Ok((w, h))
+    }
+
     /// Validates tile geometry and scale before dispatching to a renderer.
     ///
     /// # Errors
@@ -105,14 +161,7 @@ impl RenderTileRequest {
                 "document_ref must not be empty",
             ));
         }
-        if !self.tile_rect.is_non_empty() {
-            return Err(RenderError::invalid_request("tile_rect must be non-empty"));
-        }
-        if !self.scale.is_finite() || self.scale <= 0.0 {
-            return Err(RenderError::invalid_request(
-                "scale must be positive and finite",
-            ));
-        }
+        self.pixel_dimensions()?;
         if self.rotation_degrees.rem_euclid(90) != 0 {
             return Err(RenderError::invalid_request(
                 "rotation_degrees must be a multiple of 90",
@@ -206,14 +255,17 @@ impl RenderBackend for NullRenderBackend {
 
     fn render_tile(&self, request: RenderTileRequest) -> Result<RenderedTile, RenderError> {
         request.validate()?;
-        let width = (request.tile_rect.width * request.scale).max(1.0) as u32;
-        let height = (request.tile_rect.height * request.scale).max(1.0) as u32;
+        let (width, height) = request.pixel_dimensions()?;
+        let byte_len = (width as usize)
+            .checked_mul(height as usize)
+            .and_then(|px| px.checked_mul(4))
+            .ok_or_else(|| RenderError::invalid_request("tile byte size overflow"))?;
         Ok(RenderedTile {
             cache_key: request.cache_key(),
             width,
             height,
             pixel_format: PixelFormat::Rgba8,
-            bytes: vec![0; width as usize * height as usize * 4],
+            bytes: vec![0; byte_len],
         })
     }
 }
@@ -237,11 +289,13 @@ impl RenderTileCache {
         }
     }
 
-    /// Inserts a rendered tile by its cache key.
+    /// Inserts a rendered tile by its cache key, refreshing eviction order on insert/update
+    /// (write-refreshed FIFO; `get` does not mutate order).
     pub fn insert(&mut self, tile: RenderedTile) {
-        if !self.tiles.contains_key(&tile.cache_key) {
-            self.order.push_back(tile.cache_key.clone());
+        if self.tiles.contains_key(&tile.cache_key) {
+            self.order.retain(|key| key != &tile.cache_key);
         }
+        self.order.push_back(tile.cache_key.clone());
         self.tiles.insert(tile.cache_key.clone(), tile);
         while self.tiles.len() > self.max_entries {
             if let Some(oldest) = self.order.pop_front() {
@@ -266,6 +320,199 @@ impl RenderTileCache {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.tiles.is_empty()
+    }
+}
+
+/// PNG-encoded page render produced by the pure-Rust `hayro` renderer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RenderedPng {
+    /// Zero-based page index that was rendered.
+    pub page_index: PageIndex,
+    /// Rendered pixel width.
+    pub width: u32,
+    /// Rendered pixel height.
+    pub height: u32,
+    /// PNG file bytes.
+    pub png_bytes: Vec<u8>,
+}
+
+/// Renders a single PDF page to PNG bytes using the pure-Rust `hayro` engine.
+///
+/// # Errors
+///
+/// Returns a render error if the scale is invalid, the PDF cannot be parsed, the page index is
+/// out of range, the scaled dimensions exceed safety bounds, or PNG encoding fails.
+pub fn render_pdf_page_png(
+    pdf_bytes: Vec<u8>,
+    page_index: PageIndex,
+    scale: f32,
+) -> Result<RenderedPng, RenderError> {
+    if !scale.is_finite() || scale <= 0.0 || scale > 16.0 {
+        return Err(RenderError::invalid_request(
+            "scale must be finite and in (0.0, 16.0]",
+        ));
+    }
+    let pdf = hayro::hayro_syntax::Pdf::new(pdf_bytes).map_err(|err| {
+        RenderError::invalid_request(format!("failed to parse PDF for rendering: {err:?}"))
+    })?;
+    let page = pdf.pages().get(page_index.0 as usize).ok_or_else(|| {
+        RenderError::invalid_request(format!("page index {} out of range", page_index.0))
+    })?;
+
+    let (raw_w, raw_h) = page.render_dimensions();
+    let scaled_w = f64::from(raw_w) * f64::from(scale);
+    let scaled_h = f64::from(raw_h) * f64::from(scale);
+    let max_dim = f64::from(RenderTileRequest::MAX_TILE_DIMENSION_PX.min(u32::from(u16::MAX)));
+    if !scaled_w.is_finite()
+        || !scaled_h.is_finite()
+        || scaled_w < 1.0
+        || scaled_h < 1.0
+        || scaled_w > max_dim
+        || scaled_h > max_dim
+    {
+        return Err(RenderError::invalid_request(
+            "scaled page dimensions exceed safety limits",
+        ));
+    }
+    let byte_len = (scaled_w as usize)
+        .checked_mul(scaled_h as usize)
+        .and_then(|px| px.checked_mul(4))
+        .ok_or_else(|| RenderError::invalid_request("rendered page byte size overflow"))?;
+    if byte_len > RenderTileRequest::MAX_TILE_BYTES {
+        return Err(RenderError::invalid_request(
+            "rendered page byte size exceeds safety limit",
+        ));
+    }
+
+    let cache = hayro::RenderCache::new();
+    let pixmap = hayro::render(
+        page,
+        &cache,
+        &hayro::hayro_interpret::InterpreterSettings::default(),
+        &hayro::RenderSettings::default(),
+        &hayro::PixmapSettings {
+            x_scale: scale,
+            y_scale: scale,
+            bg_color: hayro::vello_cpu::color::palette::css::WHITE,
+        },
+    );
+    let width = u32::from(pixmap.width());
+    let height = u32::from(pixmap.height());
+    let png_bytes = pixmap
+        .into_png()
+        .map_err(|err| RenderError::invalid_request(format!("PNG encoding failed: {err}")))?;
+
+    Ok(RenderedPng {
+        page_index,
+        width,
+        height,
+        png_bytes,
+    })
+}
+
+/// Reads a PDF file from disk and renders one page to PNG bytes using `hayro`.
+///
+/// # Errors
+///
+/// Returns a render error if the file cannot be read or rendering fails.
+pub fn render_pdf_path_png(
+    path: impl AsRef<std::path::Path>,
+    page_index: PageIndex,
+    scale: f32,
+) -> Result<RenderedPng, RenderError> {
+    let bytes = std::fs::read(path.as_ref())
+        .map_err(|err| RenderError::invalid_request(format!("failed to read PDF: {err}")))?;
+    render_pdf_page_png(bytes, page_index, scale)
+}
+
+/// Pure-Rust `hayro` implementation of [`RenderBackend`] for tile-based rendering.
+#[derive(Debug, Clone)]
+pub struct HayroRenderBackend {
+    pdf_bytes: Arc<Vec<u8>>,
+}
+
+impl HayroRenderBackend {
+    /// Creates a `hayro` render backend from in-memory PDF bytes.
+    #[must_use]
+    pub fn from_bytes(pdf_bytes: Vec<u8>) -> Self {
+        Self {
+            pdf_bytes: Arc::new(pdf_bytes),
+        }
+    }
+
+    /// Reads a PDF file from disk and creates a `hayro` render backend.
+    ///
+    /// # Errors
+    ///
+    /// Returns a render error if the file cannot be read.
+    pub fn from_path(path: impl AsRef<std::path::Path>) -> Result<Self, RenderError> {
+        let bytes = std::fs::read(path.as_ref())
+            .map_err(|err| RenderError::invalid_request(format!("failed to read PDF: {err}")))?;
+        Ok(Self::from_bytes(bytes))
+    }
+}
+
+impl RenderBackend for HayroRenderBackend {
+    fn backend_name(&self) -> &'static str {
+        "hayro"
+    }
+
+    fn render_tile(&self, request: RenderTileRequest) -> Result<RenderedTile, RenderError> {
+        request.validate()?;
+        let (width, height) = request.pixel_dimensions()?;
+        if width > u32::from(u16::MAX) || height > u32::from(u16::MAX) {
+            return Err(RenderError::invalid_request(
+                "tile dimensions exceed hayro u16 limit",
+            ));
+        }
+
+        let pdf = hayro::hayro_syntax::Pdf::new(Arc::clone(&self.pdf_bytes))
+            .map_err(|err| RenderError::invalid_request(format!("failed to parse PDF: {err:?}")))?;
+        let page = pdf
+            .pages()
+            .get(request.page_index.0 as usize)
+            .ok_or_else(|| {
+                RenderError::invalid_request(format!(
+                    "page index {} out of range",
+                    request.page_index.0
+                ))
+            })?;
+
+        let cache = hayro::RenderCache::new();
+        let transform = Affine::scale(f64::from(request.scale))
+            * Affine::translate((
+                -f64::from(request.tile_rect.x),
+                -f64::from(request.tile_rect.y),
+            ))
+            * page.initial_transform(true).to_kurbo();
+        let mut ctx = RenderContext::new(width as u16, height as u16);
+        hayro::render_into(
+            page,
+            &cache,
+            &hayro::hayro_interpret::InterpreterSettings::default(),
+            &hayro::RenderSettings::default(),
+            &mut ctx,
+            transform,
+        );
+        ctx.flush();
+
+        let mut pixmap = Pixmap::new(ctx.width(), ctx.height());
+        ctx.render_with(
+            &mut pixmap,
+            &mut Resources::default(),
+            RasterizerSettings {
+                target_init: TargetInit::Clear(WHITE),
+                ..Default::default()
+            },
+        );
+
+        Ok(RenderedTile {
+            cache_key: request.cache_key(),
+            width,
+            height,
+            pixel_format: PixelFormat::Rgba8,
+            bytes: pixmap.data_as_u8_slice().to_vec(),
+        })
     }
 }
 
@@ -347,5 +594,125 @@ mod tests {
         assert_eq!(cache.len(), 1);
         assert!(cache.get(&first_key).is_none());
         assert!(cache.get(&second_key).is_some());
+    }
+
+    #[test]
+    fn request_validation_rejects_infinite_and_oversized_tiles() {
+        let infinite = RenderTileRequest {
+            document_ref: "doc".to_string(),
+            page_index: PageIndex(0),
+            tile_rect: PdfRect::new(0.0, 0.0, f32::INFINITY, 10.0),
+            scale: 1.0,
+            rotation_degrees: 0,
+            color_mode: ColorMode::Normal,
+            acceleration: AccelerationPreference::CpuOnly,
+        };
+        assert!(infinite.validate().is_err());
+
+        let oversized = RenderTileRequest {
+            document_ref: "doc".to_string(),
+            page_index: PageIndex(0),
+            tile_rect: PdfRect::new(0.0, 0.0, 20_000.0, 10.0),
+            scale: 1.0,
+            rotation_degrees: 0,
+            color_mode: ColorMode::Normal,
+            acceleration: AccelerationPreference::CpuOnly,
+        };
+        assert!(oversized.validate().is_err());
+    }
+
+    #[test]
+    fn tile_cache_update_refreshes_lru_order() {
+        let backend = NullRenderBackend;
+        let mut cache = RenderTileCache::new(2);
+        let req0 = RenderTileRequest {
+            document_ref: "doc".to_string(),
+            page_index: PageIndex(0),
+            tile_rect: PdfRect::new(0.0, 0.0, 10.0, 10.0),
+            scale: 1.0,
+            rotation_degrees: 0,
+            color_mode: ColorMode::Normal,
+            acceleration: AccelerationPreference::CpuOnly,
+        };
+        let req1 = RenderTileRequest {
+            page_index: PageIndex(1),
+            ..req0.clone()
+        };
+        let req2 = RenderTileRequest {
+            page_index: PageIndex(2),
+            ..req0.clone()
+        };
+        let t0 = backend.render_tile(req0.clone()).unwrap();
+        let t1 = backend.render_tile(req1).unwrap();
+        let t2 = backend.render_tile(req2).unwrap();
+        let k0 = t0.cache_key.clone();
+        let k1 = t1.cache_key.clone();
+        let k2 = t2.cache_key.clone();
+
+        cache.insert(t0);
+        cache.insert(t1);
+        cache.insert(backend.render_tile(req0).unwrap());
+        cache.insert(t2);
+
+        assert!(cache.get(&k0).is_some());
+        assert!(cache.get(&k1).is_none());
+        assert!(cache.get(&k2).is_some());
+    }
+
+    #[test]
+    fn hayro_renders_minimal_fixture_to_valid_png() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../fixtures/minimal/minimal.pdf"
+        );
+        let rendered = render_pdf_path_png(path, PageIndex(0), 0.5).unwrap();
+        assert_eq!(rendered.page_index, PageIndex(0));
+        assert!(rendered.width > 0);
+        assert!(rendered.height > 0);
+        assert!(
+            rendered
+                .png_bytes
+                .starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A])
+        );
+    }
+
+    #[test]
+    fn hayro_rejects_out_of_range_page_and_bad_scale() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../fixtures/minimal/minimal.pdf"
+        );
+        assert!(render_pdf_path_png(path, PageIndex(99), 1.0).is_err());
+        assert!(render_pdf_path_png(path, PageIndex(0), 0.0).is_err());
+        assert!(render_pdf_path_png(path, PageIndex(0), f32::NAN).is_err());
+    }
+
+    #[test]
+    fn hayro_backend_renders_tile_and_caches_it() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../fixtures/corpus/basic/hello-text.pdf"
+        );
+        let backend = HayroRenderBackend::from_path(path).unwrap();
+        assert_eq!(backend.backend_name(), "hayro");
+
+        let request = RenderTileRequest {
+            document_ref: "hello-text".to_string(),
+            page_index: PageIndex(0),
+            tile_rect: PdfRect::new(0.0, 0.0, 100.0, 100.0),
+            scale: 1.0,
+            rotation_degrees: 0,
+            color_mode: ColorMode::Normal,
+            acceleration: AccelerationPreference::CpuOnly,
+        };
+        let tile = backend.render_tile(request).unwrap();
+        let cache_key = tile.cache_key.clone();
+        assert_eq!(tile.width, 100);
+        assert_eq!(tile.height, 100);
+        assert_eq!(tile.bytes.len(), 100 * 100 * 4);
+
+        let mut cache = RenderTileCache::new(4);
+        cache.insert(tile);
+        assert!(cache.get(&cache_key).is_some());
     }
 }

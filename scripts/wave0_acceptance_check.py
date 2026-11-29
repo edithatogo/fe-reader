@@ -6,10 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-try:
-    import jsonschema  # type: ignore
-except Exception:  # pragma: no cover - optional local dependency
-    jsonschema = None
+import jsonschema  # type: ignore
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -39,8 +36,7 @@ def expect(condition: bool, message: str) -> None:
 def validate_summary_schema(summary: object) -> None:
     schema_path = ROOT / "schemas/pdf-document-summary.schema.json"
     schema = json.loads(schema_path.read_text(encoding="utf-8"))
-    if jsonschema is not None:
-        jsonschema.validate(summary, schema)
+    jsonschema.validate(summary, schema)
 
 
 def check_cli_inspect_contract() -> None:
