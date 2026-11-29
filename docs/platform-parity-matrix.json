@@ -77,7 +77,9 @@
           "status": "plan-only",
           "evidence": [
             "contracts/web/postmessage-contract.md",
-            "scripts/web_postmessage_contract_smoke.py"
+            "scripts/web_postmessage_contract_smoke.py",
+            "apps/web-pwa/index.html",
+            "scripts/web_extension_shell_smoke.py"
           ],
           "limitation": "Web local file access remains contract-only until a PWA shell lands."
         },
@@ -85,7 +87,9 @@
           "status": "plan-only",
           "evidence": [
             "contracts/web/postmessage-contract.md",
-            "scripts/browser_extension_contract_smoke.py"
+            "scripts/browser_extension_contract_smoke.py",
+            "apps/browser-extension/handoff.mjs",
+            "scripts/web_extension_shell_smoke.py"
           ],
           "limitation": "Browser extension handoff remains contract-only until an extension shell lands."
         }
@@ -149,7 +153,9 @@
           "status": "plan-only",
           "evidence": [
             "contracts/web/postmessage-contract.md",
-            "scripts/web_postmessage_contract_smoke.py"
+            "scripts/web_postmessage_contract_smoke.py",
+            "apps/web-pwa/index.html",
+            "scripts/web_extension_shell_smoke.py"
           ],
           "limitation": "PWA navigation/search needs web shell implementation."
         },
@@ -157,7 +163,9 @@
           "status": "documented-limitation",
           "evidence": [
             "docs/external-application-integrations.md",
-            "scripts/browser_extension_contract_smoke.py"
+            "scripts/browser_extension_contract_smoke.py",
+            "apps/browser-extension/handoff.mjs",
+            "scripts/web_extension_shell_smoke.py"
           ],
           "limitation": "Browser extension should inspect or hand off PDFs, not become the full reader by default."
         }
@@ -221,7 +229,9 @@
           "status": "plan-only",
           "evidence": [
             "scripts/web_postmessage_contract_smoke.py",
-            "contracts/web/postmessage-contract.md"
+            "contracts/web/postmessage-contract.md",
+            "apps/web-pwa/index.html",
+            "scripts/web_extension_shell_smoke.py"
           ],
           "limitation": "PWA diagnostics remain postMessage-contract only."
         },
@@ -229,7 +239,9 @@
           "status": "plan-only",
           "evidence": [
             "scripts/browser_extension_contract_smoke.py",
-            "docs/external-application-integrations.md"
+            "docs/external-application-integrations.md",
+            "apps/browser-extension/handoff.mjs",
+            "scripts/web_extension_shell_smoke.py"
           ],
           "limitation": "Browser extension diagnostics are limited to inspect/handoff."
         }

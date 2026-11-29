@@ -257,8 +257,8 @@ Native UX refinement rules:
 
 ---
 
-- [ ] **Track: Web/PWA and Browser Extension Parity**
-*Link: [./tracks/track-BU-web-pwa-browser-extension-parity/](./tracks/track-BU-web-pwa-browser-extension-parity/)*
+- [x] **Track: Web/PWA and Browser Extension Parity**
+*Link: [./archive/track-BU-web-pwa-browser-extension-parity/](./archive/track-BU-web-pwa-browser-extension-parity/)*
 
 ---
 

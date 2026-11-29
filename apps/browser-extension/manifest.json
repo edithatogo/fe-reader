@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "Fe Reader PDF Handoff",
+  "version": "0.1.0",
+  "description": "Read-only PDF link/embed inspection and plan-only handoff to Fe Reader.",
+  "permissions": ["activeTab"],
+  "action": {
+    "default_title": "Inspect PDF with Fe Reader"
+  }
+}

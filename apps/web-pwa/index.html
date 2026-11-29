@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <title>Fe Reader Web Local (Read/Plan Only)</title>
+  </head>
+  <body>
+    <main aria-label="Fe Reader Web Local Shell">
+      <h1>Fe Reader Web Local</h1>
+      <p>Local user-granted file access only. No uploads; plan-only workflows.</p>
+      <input id="pdf-file" type="file" accept="application/pdf" aria-label="Open local PDF" />
+      <input id="search-query" type="search" placeholder="Search text..." aria-label="Search PDF" />
+      <button id="plan-btn" type="button">Plan Workflow (Read/Plan Only)</button>
+      <pre id="output" role="status"></pre>
+    </main>
+    <script type="module">
+      import { buildPostMessageEnvelope, searchDecodedText } from './postmessage-client.mjs';
+
+      const fileInput = document.getElementById('pdf-file');
+      const queryInput = document.getElementById('search-query');
+      const out = document.getElementById('output');
+      let lastText = '';
+
+      fileInput.addEventListener('change', async () => {
+        const file = fileInput.files?.[0];
+        if (!file) return;
+        const buf = await file.arrayBuffer();
+        const header = new TextDecoder('latin1').decode(buf.slice(0, 8));
+        lastText = new TextDecoder('latin1').decode(buf);
+        const env = buildPostMessageEnvelope({
+          origin: 'web-local',
+          operation: 'inspect',
+          payload: { document_ref: file.name, bytes: buf.byteLength, header },
+        });
+        out.textContent = JSON.stringify(env, null, 2);
+      });
+
+      queryInput.addEventListener('input', () => {
+        const hits = searchDecodedText(lastText, queryInput.value);
+        out.textContent = JSON.stringify({ hits: hits.length }, null, 2);
+      });
+
+      document.getElementById('plan-btn').addEventListener('click', () => {
+        const env = buildPostMessageEnvelope({
+          origin: 'web-local',
+          operation: 'plan_workflow',
+          payload: { workflow_id: 'review.extract_metadata' },
+        });
+        out.textContent = JSON.stringify(env, null, 2);
+      });
+    </script>
+  </body>
+</html>

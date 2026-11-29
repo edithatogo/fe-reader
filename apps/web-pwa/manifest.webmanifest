@@ -1,0 +1,8 @@
+{
+  "name": "Fe Reader Local PWA",
+  "short_name": "Fe Reader",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#0f172a"
+}
