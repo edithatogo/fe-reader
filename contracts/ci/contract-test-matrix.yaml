@@ -92,6 +92,9 @@ matrix:
   supply_chain:
     command: scripts/supply_chain_gate.sh
     gate: P0_for_release_P1_for_pr
+  supply_chain_contract:
+    command: python3 scripts/supply_chain_contract_check.py
+    gate: P0
   actions_security:
     command: scripts/actions_security_gate.sh
     gate: P0
