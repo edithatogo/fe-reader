@@ -1,0 +1,1 @@
+Verified locally: fmt, clippy --all-features -D warnings, cargo deny, cargo test --workspace --all-targets, CLI e2e apply->receipt verify, all scripts/*_check gates.
