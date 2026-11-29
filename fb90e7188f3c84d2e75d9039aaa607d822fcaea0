@@ -1,1 +1,1 @@
-Vertical Slice 1 + ADR-0012 + #54 supply-chain remediation verified locally (fmt, clippy -D warnings, cargo deny check, cargo test --workspace --all-targets, xtask perf compare, wave1_render_smoke, validate_schemas --strict, strict_contract_check, conductor_lifecycle_check).
+Vertical Slice 1 + ADR-0012 + #54 supply-chain remediation verified locally on fb90e71 (fmt, clippy -D warnings, cargo deny check, cargo test --workspace --all-targets, xtask perf compare, wave1_render_smoke, validate_schemas --strict, strict_contract_check, conductor_lifecycle_check).
