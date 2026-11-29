@@ -16,7 +16,7 @@
 
 ## Phase BQ3: Conductor Closeout
 
-- [ ] Task: Run `python3 scripts/validate_schemas.py`.
-- [ ] Task: Run `python3 scripts/conductor_lifecycle_check.py --require-git-note`.
-- [ ] Task: Run `conductor-review`, apply high-confidence fixes and rerun focused validation.
-- [ ] Task: Commit, add a `refs/notes/conductor` note, push commits and notes, wait for required GitHub Actions, then archive the track.
+- [x] Task: Run `python3 scripts/validate_schemas.py`.
+- [x] Task: Run `python3 scripts/conductor_lifecycle_check.py --require-git-note`.
+- [x] Task: Run `conductor-review`, apply high-confidence fixes and rerun focused validation.
+- [x] Task: Commit, add a `refs/notes/conductor` note, push commits and notes, wait for required GitHub Actions, then archive the track.

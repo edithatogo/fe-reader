@@ -1,9 +1,9 @@
 {
   "track_id": "serde_yaml_qualification_20261118",
   "type": "maintenance",
-  "status": "new",
+  "status": "completed",
   "created_at": "2026-11-18T00:00:00Z",
-  "updated_at": "2026-11-18T00:00:00Z",
+  "updated_at": "2026-11-29T12:35:00Z",
   "description": "Evidence-gated YAML parser substitution in Rust xtask; retain existing Serde-based typed contracts and specialised PDF parsers",
   "deliverables": [
     "Cargo/feature and parser dependency decision",
@@ -12,8 +12,13 @@
     "Integrator-owned migration or documented no-go"
   ],
   "verification": {
-    "status": "not_run",
-    "commands": []
+    "status": "passed",
+    "commands": [
+      "cargo test -p xtask",
+      "cargo deny check",
+      "cargo test --workspace --all-targets",
+      "python3 scripts/conductor_lifecycle_check.py"
+    ]
   },
-  "capability_status": "planned"
+  "capability_status": "completed"
 }

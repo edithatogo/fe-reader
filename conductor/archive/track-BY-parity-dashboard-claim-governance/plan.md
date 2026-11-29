@@ -16,7 +16,7 @@
 
 ## Phase BY3: Conductor Closeout
 
-- [ ] Task: Update docs/homepage surfaces only with evidence-backed wording.
-- [ ] Task: Run `python3 scripts/platform_parity_matrix_check.py`, `python3 scripts/pdf_parity_registry_check.py` and dashboard checks.
-- [ ] Task: Run `conductor-review`, apply high-confidence fixes and rerun focused validation.
-- [ ] Task: Commit, add a `refs/notes/conductor` note, push commits and notes, wait for required GitHub Actions, then archive the track.
+- [x] Task: Update docs/homepage surfaces only with evidence-backed wording.
+- [x] Task: Run `python3 scripts/platform_parity_matrix_check.py`, `python3 scripts/pdf_parity_registry_check.py` and dashboard checks.
+- [x] Task: Run `conductor-review`, apply high-confidence fixes and rerun focused validation.
+- [x] Task: Commit, add a `refs/notes/conductor` note, push commits and notes, wait for required GitHub Actions, then archive the track.

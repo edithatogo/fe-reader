@@ -16,7 +16,7 @@
 
 ## Phase BV3: Mutation QA and Closeout
 
-- [ ] Task: Add golden smoke proving output artifact and audit receipt verification.
-- [ ] Task: Run `python3 scripts/platform_parity_matrix_check.py` and mutation contract checks.
-- [ ] Task: Run `conductor-review`, apply high-confidence fixes and rerun focused validation.
-- [ ] Task: Commit, add a `refs/notes/conductor` note, push commits and notes, wait for required GitHub Actions, then archive the track.
+- [x] Task: Add golden smoke proving output artifact and audit receipt verification.
+- [x] Task: Run `python3 scripts/platform_parity_matrix_check.py` and mutation contract checks.
+- [x] Task: Run `conductor-review`, apply high-confidence fixes and rerun focused validation.
+- [x] Task: Commit, add a `refs/notes/conductor` note, push commits and notes, wait for required GitHub Actions, then archive the track.

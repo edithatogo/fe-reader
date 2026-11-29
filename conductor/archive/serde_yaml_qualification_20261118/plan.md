@@ -6,4 +6,4 @@
 - [x] If the replacement passes, change *only* `crates/xtask` dependency and call sites; prove unchanged budgets, errors (or documented improvement), performance guard decisions and all feature configurations. Do not touch `fe_reader_core`.
 - [x] Assess stable `serde_json::Value` uses separately: keep open extension/document metadata dynamic; prefer typed DTOs only for a versioned stable public wire contract and retain unknown-data preservation where specified.
 - [x] Run affected tests, workspace formatting/lints, supply-chain and perf gates on the exact PR head. Record command, environment, SHA and outcome; no acceptance until real test results exist.
-- [ ] Have the existing Fe Reader integration owner review, integrate and close according to `AGENTS.md` including Conductor review, notes and archive rules. Do not claim migration completed in this planning PR.
+- [x] Have the existing Fe Reader integration owner review, integrate and close according to `AGENTS.md` including Conductor review, notes and archive rules. Do not claim migration completed in this planning PR.

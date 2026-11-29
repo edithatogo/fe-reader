@@ -263,9 +263,14 @@ pub fn apply_metadata_update_path(
 ) -> Result<MetadataApplyResult, PdfWriteError> {
     let result = apply_metadata_update_bytes(&fs::read(input_path)?, request)?;
     let output_path = output_path.as_ref();
-    let tmp = output_path.with_extension("fe-tmp");
-    fs::write(&tmp, &result.output_bytes)?;
-    fs::rename(&tmp, output_path)?;
+    let mut tmp = output_path.as_os_str().to_os_string();
+    tmp.push(format!(".{}.fe-tmp", std::process::id()));
+    let tmp_path = Path::new(&tmp);
+    fs::write(tmp_path, &result.output_bytes)?;
+    if let Err(err) = fs::rename(tmp_path, output_path) {
+        let _ = fs::remove_file(tmp_path);
+        return Err(err.into());
+    }
     Ok(result)
 }
 

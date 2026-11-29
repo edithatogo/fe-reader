@@ -237,13 +237,13 @@ Native UX refinement rules:
 
 ---
 
-- [ ] **Track: Cross-Platform Parity Matrix and Gap Ledger**
-*Link: [./tracks/track-BQ-cross-platform-parity-matrix-gap-ledger/](./tracks/track-BQ-cross-platform-parity-matrix-gap-ledger/)*
+- [x] **Track: Cross-Platform Parity Matrix and Gap Ledger**
+*Link: [./archive/track-BQ-cross-platform-parity-matrix-gap-ledger/](./archive/track-BQ-cross-platform-parity-matrix-gap-ledger/)*
 
 ---
 
-- [ ] **Track: Shared Workflow Surface Facade**
-*Link: [./tracks/track-BR-shared-workflow-surface-facade/](./tracks/track-BR-shared-workflow-surface-facade/)*
+- [x] **Track: Shared Workflow Surface Facade**
+*Link: [./archive/track-BR-shared-workflow-surface-facade/](./archive/track-BR-shared-workflow-surface-facade/)*
 
 ---
 
@@ -262,8 +262,8 @@ Native UX refinement rules:
 
 ---
 
-- [ ] **Track: Full Workflow Mutation Pipeline Parity**
-*Link: [./tracks/track-BV-full-workflow-mutation-pipeline-parity/](./tracks/track-BV-full-workflow-mutation-pipeline-parity/)*
+- [x] **Track: Full Workflow Mutation Pipeline Parity**
+*Link: [./archive/track-BV-full-workflow-mutation-pipeline-parity/](./archive/track-BV-full-workflow-mutation-pipeline-parity/)*
 
 ---
 
@@ -277,12 +277,12 @@ Native UX refinement rules:
 
 ---
 
-- [ ] **Track: Parity Dashboard and Claim Governance**
-*Link: [./tracks/track-BY-parity-dashboard-claim-governance/](./tracks/track-BY-parity-dashboard-claim-governance/)*
+- [x] **Track: Parity Dashboard and Claim Governance**
+*Link: [./archive/track-BY-parity-dashboard-claim-governance/](./archive/track-BY-parity-dashboard-claim-governance/)*
 
 ---
 
-- [ ] **Track: Serde/YAML boundary qualification (18 November 2026)**
-*Link: [./tracks/serde_yaml_qualification_20261118/](./tracks/serde_yaml_qualification_20261118/)*
+- [x] **Track: Serde/YAML boundary qualification (18 November 2026)**
+*Link: [./archive/serde_yaml_qualification_20261118/](./archive/serde_yaml_qualification_20261118/)*
 
 Evaluate an xtask-only maintained YAML parser replacement with typed `BudgetFile` differential fixtures; retain existing Serde contracts and unrelated format parsers. Planning only; no dependency change or runtime acceptance.
