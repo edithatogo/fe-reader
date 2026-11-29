@@ -161,8 +161,8 @@ for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
             build_step_uses = {step.get("uses") for step in build.get("steps", []) if isinstance(step, dict)}
             deploy_step_uses = {step.get("uses") for step in deploy.get("steps", []) if isinstance(step, dict)}
             for action in [
-                "actions/checkout@v6 # ALLOW_VERSION_TAGS_DURING_BOOTSTRAP",
-                "actions/setup-node@v6 # ALLOW_VERSION_TAGS_DURING_BOOTSTRAP",
+                "actions/checkout@v7 # ALLOW_VERSION_TAGS_DURING_BOOTSTRAP",
+                "actions/setup-node@v7 # ALLOW_VERSION_TAGS_DURING_BOOTSTRAP",
                 "actions/configure-pages@v6 # ALLOW_VERSION_TAGS_DURING_BOOTSTRAP",
                 "actions/upload-pages-artifact@v5 # ALLOW_VERSION_TAGS_DURING_BOOTSTRAP",
                 "actions/deploy-pages@v5 # ALLOW_VERSION_TAGS_DURING_BOOTSTRAP",
