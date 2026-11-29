@@ -272,8 +272,8 @@ Native UX refinement rules:
 
 ---
 
-- [ ] **Track: Buildable Release Artifacts and Registry Evidence**
-*Link: [./tracks/track-BX-buildable-release-artifacts-registry-evidence/](./tracks/track-BX-buildable-release-artifacts-registry-evidence/)*
+- [x] **Track: Buildable Release Artifacts and Registry Evidence**
+*Link: [./archive/track-BX-buildable-release-artifacts-registry-evidence/](./archive/track-BX-buildable-release-artifacts-registry-evidence/)*
 
 ---
 
