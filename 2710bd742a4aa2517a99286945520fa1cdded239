@@ -1,0 +1,1 @@
+Track BS desktop bridge + Tauri v2/Svelte 5 shell scaffold verified locally: fmt, clippy --all-features -D warnings, cargo deny, cargo test --workspace --all-targets, desktop_shell_smoke, strict/parity/conductor checks.
