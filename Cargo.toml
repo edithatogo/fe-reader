@@ -59,7 +59,7 @@ pdfium-render = "0.9.1"
 
 # Bindings, automation, plugins
 uniffi = "0.33.0"
-rmcp = "2.0.0"
+rmcp = "3.0.0"
 wasmtime = "51.0.0"
 wasm-bindgen = "0.2.121"
 
