@@ -1,0 +1,1 @@
+Verified fmt, clippy --all-features -D warnings, cargo deny, cargo test --workspace (incl. DST, MT, pdfium worker tests), repository_ci_cd_check, ci_policy_check, strict_contract_check, conductor_lifecycle_check.
