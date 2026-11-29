@@ -57,10 +57,12 @@ jobs:
           targets: x86_64-linux-android
       - uses: reactivecircus/android-emulator-runner@v2 # ALLOW_VERSION_TAGS_DURING_BOOTSTRAP
         with:
-          api-level: 35
+          api-level: 34
+          target: default
           arch: x86_64
           profile: pixel_6
-          disable-animations: false
+          disable-animations: true
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: FE_ANDROID_EMULATOR_MANAGED=1 FE_ANDROID_TARGET=x86_64-linux-android bash scripts/android_emulator_smoke.sh
 
   ios-simulator:
