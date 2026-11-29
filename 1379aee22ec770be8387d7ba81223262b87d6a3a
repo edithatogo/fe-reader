@@ -1,0 +1,1 @@
+Fixed empty app_args expansion under set -u in script/build_and_run.sh and verified FeReader.app launch.
