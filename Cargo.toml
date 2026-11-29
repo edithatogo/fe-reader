@@ -27,6 +27,7 @@ members = [
   "crates/fe_reader_platform",
   "crates/fe_reader_storage",
   "crates/fe_reader_facade",
+  "crates/fe_reader_desktop_bridge",
   "crates/fe_reader_cli",
   "crates/fe_reader_uniffi",
   "crates/fe_reader_c_abi",

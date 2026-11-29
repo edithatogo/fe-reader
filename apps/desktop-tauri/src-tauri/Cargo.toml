@@ -1,0 +1,19 @@
+[workspace]
+resolver = "2"
+
+[package]
+name = "fe_reader_desktop_tauri"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0 OR MIT"
+
+[dependencies]
+fe_reader_core = { path = "../../../crates/fe_reader_core" }
+fe_reader_desktop_bridge = { path = "../../../crates/fe_reader_desktop_bridge" }
+fe_reader_pdf_model = { path = "../../../crates/fe_reader_pdf_model" }
+fe_reader_render = { path = "../../../crates/fe_reader_render" }
+serde = { version = "1", features = ["derive"] }
+tauri = { version = "2.13", features = [] }
+
+[build-dependencies]
+tauri-build = { version = "2.5", features = [] }
