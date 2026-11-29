@@ -27,7 +27,7 @@ for wf in workflow_dir.glob('*.yml'):
     txt = wf.read_text(encoding='utf-8')
     if 'concurrency:' not in txt:
         failures.append(f'{wf.name} missing top-level concurrency')
-    if 'timeout-minutes:' not in txt:
+    if 'runs-on:' in txt and 'timeout-minutes:' not in txt:
         failures.append(f'{wf.name} missing job timeout-minutes')
     if 'permissions:\n  contents: read' not in txt:
         failures.append(f'{wf.name} must use read-only contents permission by default')

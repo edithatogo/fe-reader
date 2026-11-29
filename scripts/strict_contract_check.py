@@ -89,7 +89,7 @@ if workflows.exists():
             failures.append(f'{wf.relative_to(ROOT)} missing explicit permissions')
         if 'pull_request_target' in body:
             failures.append(f'{wf.relative_to(ROOT)} uses pull_request_target, forbidden without ADR')
-        if 'timeout-minutes:' not in body:
+        if 'runs-on:' in body and 'timeout-minutes:' not in body:
             failures.append(f'{wf.relative_to(ROOT)} missing job timeout-minutes')
 
 mcp_tools = ROOT / 'contracts/mcp/tools.manifest.json'

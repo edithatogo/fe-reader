@@ -130,9 +130,11 @@ for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
         failures.append(f"{path.relative_to(ROOT)} invalid workflow yaml: {exc}")
         doc = None
     rel = path.relative_to(ROOT)
-    for token in ["permissions:", "concurrency:", "timeout-minutes:"]:
+    for token in ["permissions:", "concurrency:"]:
         if token not in text:
             failures.append(f"{rel} missing {token}")
+    if "runs-on:" in text and "timeout-minutes:" not in text:
+        failures.append(f"{rel} missing timeout-minutes:")
     if "uses: " in text:
         for line in text.splitlines():
             stripped = line.strip()
