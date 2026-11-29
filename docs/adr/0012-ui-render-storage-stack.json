@@ -1,0 +1,15 @@
+{
+  "adr_id": "0012-ui-render-storage-stack",
+  "title": "Cross-platform UI shell, dual-engine rendering, storage and provenance stack",
+  "status": "accepted",
+  "decision": "Adopt a hybrid UI shell (SwiftUI/PDFKit on macOS per ADR-0011, Tauri v2 + Svelte 5 on Windows/Linux, and native Kotlin/SwiftUI mobile wrappers over fe_reader_uniffi), dual-engine rendering (pure-Rust hayro CPU baseline and differential oracle plus subprocess-isolated pdfium-render behind rendering_performance_promotion, with lopdf + pdf-writer enforcing IncrementalAppend vs ADR-0004 SanitizingRewrite), and an adapter-isolated rusqlite WAL + sha2 provenance store with sqlite-vec gated behind frontier_intelligence_preview.",
+  "consequences": [
+    "fe_reader_core remains strictly pure (zero UI, renderer, PDF parser, SQLite, FFI, MCP, plugin, or ML dependencies).",
+    "GPUI and iced are rejected for primary cross-platform shells due to lack of Android/iOS parity and accessibility/IME overhead.",
+    "tauri-specta (2.0.0-rc.29) is deferred until 2.0 GA; interim Windows/Linux Tauri v2 bindings derive from schemars JSON Schemas.",
+    "C++ PDFium execution must run in an unprivileged worker subprocess with dynamic-library provenance checks and binary tile IPC with cancellation tokens.",
+    "Pure-Rust hayro (forbid(unsafe_code), Apache-2.0 OR MIT) provides the zero-FFI CPU baseline and CI differential oracle.",
+    "sqlite-vec remains disabled and outside default builds until promoted under frontier_intelligence_preview (Wave 6+).",
+    "Adoption of ed25519-dalek (BSD-3-Clause, allowed by deny.toml) for tamper-evident receipt signing requires explicit adapter isolation and provenance key-lifecycle docs."
+  ]
+}

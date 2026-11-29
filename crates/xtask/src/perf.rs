@@ -204,7 +204,7 @@ fn run_compare(budget_path: &Path) -> Result<()> {
     let manifest: PerfManifest = serde_json::from_slice(&manifest_bytes)?;
     let budget_bytes = fs::read(budget_path)
         .with_context(|| format!("failed to read budget file {}", budget_path.display()))?;
-    let budgets: BudgetFile = serde_yaml::from_slice(&budget_bytes)?;
+    let budgets = parse_budget_file(&budget_bytes)?;
 
     let result_map = manifest
         .cases
@@ -1003,6 +1003,10 @@ fn write_markdown_summary(manifest: &PerfManifest) -> Result<()> {
     Ok(())
 }
 
+fn parse_budget_file(bytes: &[u8]) -> Result<BudgetFile> {
+    Ok(serde_saphyr::from_slice(bytes)?)
+}
+
 fn read_fixture(path: impl AsRef<Path>) -> Result<Vec<u8>> {
     let path = path.as_ref();
     let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -1019,4 +1023,34 @@ fn run_script(path: &str) -> Result<()> {
         bail!("{path} failed with status {status}");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_repo_performance_budgets_yaml() {
+        let bytes = read_fixture("benchmarks/budgets/performance-budgets.yaml").unwrap();
+        let parsed = parse_budget_file(&bytes).unwrap();
+        assert_eq!(parsed.budgets.len(), 14);
+        assert_eq!(parsed.budgets[0].scenario_id, "cli.inspect.small_text_pdf");
+        assert_eq!(parsed.budgets[0].max_p95_ms, 200.0);
+        assert_eq!(parsed.budgets[0].max_peak_rss_mb, Some(128));
+    }
+
+    #[test]
+    fn rejects_invalid_utf8_and_missing_required_fields_and_duplicates() {
+        assert!(parse_budget_file(&[0xff, 0xfe, 0x00]).is_err());
+
+        let missing_scenario = b"budgets:\n  - max_p95_ms: 100\n";
+        assert!(parse_budget_file(missing_scenario).is_err());
+
+        let duplicate_keys =
+            b"budgets:\n  - scenario_id: a\n    scenario_id: b\n    max_p95_ms: 10\n";
+        assert!(parse_budget_file(duplicate_keys).is_err());
+
+        let malformed = b"budgets:\n  - scenario_id: [unclosed\n";
+        assert!(parse_budget_file(malformed).is_err());
+    }
 }

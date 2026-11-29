@@ -138,6 +138,9 @@ enum Command {
         /// Scale multiplier.
         #[arg(long, default_value_t = 1.0)]
         scale: f32,
+        /// Render backend (`null` or `hayro`).
+        #[arg(long, default_value = "null")]
+        backend: String,
         /// Emit JSON output.
         #[arg(long)]
         json: bool,
@@ -842,6 +845,7 @@ fn main() -> Result<()> {
             width,
             height,
             scale,
+            backend,
             json,
         } => {
             let summary = fe_reader_pdf_model::sniff_pdf_path(&path)?;
@@ -858,7 +862,6 @@ fn main() -> Result<()> {
                 format!("render tile {path} page={page}"),
                 vec![PatchOperation::Noop],
             );
-            let backend = fe_reader_render::NullRenderBackend;
             let request = fe_reader_render::RenderTileRequest {
                 document_ref: format!("sha256:{}", summary.fingerprint.sha256_hex),
                 page_index: fe_reader_pdf_model::PageIndex(page),
@@ -868,14 +871,30 @@ fn main() -> Result<()> {
                 color_mode: fe_reader_render::ColorMode::Normal,
                 acceleration: fe_reader_render::AccelerationPreference::CpuOnly,
             };
-            let tile = backend.render_tile(request.clone())?;
+            let (backend_name, tile) = match backend.as_str() {
+                "null" => {
+                    let renderer = fe_reader_render::NullRenderBackend;
+                    let tile = renderer.render_tile(request.clone())?;
+                    (renderer.backend_name(), tile)
+                }
+                "hayro" => {
+                    let renderer = fe_reader_render_hayro::HayroRenderBackend::from_path(&path)?;
+                    let tile = renderer.render_tile(request.clone())?;
+                    (renderer.backend_name(), tile)
+                }
+                other => {
+                    bail!("unsupported render backend '{other}'; expected 'null' or 'hayro'");
+                }
+            };
+            let tile_sha256_hex =
+                fe_reader_core::DocumentFingerprint::from_bytes(&tile.bytes).sha256_hex;
             if json {
                 let value = serde_json::json!({
                     "intent": intent,
                     "plan": plan,
                     "summary": summary,
                     "render": {
-                        "backend": backend.backend_name(),
+                        "backend": backend_name,
                         "request": request,
                         "tile": {
                             "cache_key": tile.cache_key,
@@ -884,18 +903,20 @@ fn main() -> Result<()> {
                             "pixel_format": tile.pixel_format,
                             "byte_len": tile.bytes.len(),
                             "all_zero": tile.bytes.iter().all(|byte| *byte == 0),
+                            "sha256_hex": tile_sha256_hex,
                         },
                         "status": "pass",
                     },
                 });
                 println!("{}", serde_json::to_string_pretty(&value)?);
             } else {
-                println!("backend={}", backend.backend_name());
+                println!("backend={backend_name}");
                 println!("page_index={page}");
                 println!("width={}", tile.width);
                 println!("height={}", tile.height);
                 println!("pixel_format={:?}", tile.pixel_format);
                 println!("byte_len={}", tile.bytes.len());
+                println!("sha256_hex={tile_sha256_hex}");
                 println!("cache_key={}", tile.cache_key);
                 println!("plan_id={}", plan.plan_id.0);
             }

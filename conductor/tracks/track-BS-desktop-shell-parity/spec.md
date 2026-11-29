@@ -6,8 +6,9 @@ Bring Windows and Linux desktop shell behavior toward the macOS SwiftUI/PDFKit r
 
 ## Functional Requirements
 
-- Keep the macOS SwiftUI/PDFKit shell as the reference reader surface.
-- Add or harden Windows and Linux Tauri v2 desktop shell parity for open, recents, navigation, zoom, search, inspect, validate and workflow planning.
+- Keep the macOS SwiftUI/PDFKit shell as the reference reader surface (ADR-0011).
+- Add or harden Windows and Linux Tauri v2 (`tauri-runtime-wry`) + Svelte 5 desktop shell parity for open, recents, navigation, zoom, search, inspect, validate and workflow planning, per `docs/adr/0012-ui-render-storage-stack.json`.
+- Stream rendered tiles over binary IPC (`tauri::ipc::Response` / custom protocol) with cancellation tokens; derive TypeScript IPC bindings from `schemars` JSON Schemas until `tauri-specta` 2.0 GA is released.
 - Provide desktop smoke tests for macOS, Windows and Linux.
 - Keep direct mutations disabled unless they use the approved mutation pipeline.
 

@@ -9,6 +9,8 @@
 use fe_reader_pdf_model::{PageIndex, PdfRect};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Crate name exposed for smoke tests and workspace health checks.
 pub const CRATE_NAME: &str = env!("CARGO_PKG_NAME");
@@ -120,6 +122,29 @@ impl RenderTileRequest {
         }
         Ok(())
     }
+
+    /// Computes validated pixel dimensions `(width, height)` for this tile request.
+    ///
+    /// # Errors
+    ///
+    /// Returns a render error if the request is invalid or scaled pixel dimensions overflow `u32`.
+    pub fn pixel_dimensions(&self) -> Result<(u32, u32), RenderError> {
+        self.validate()?;
+        let scaled_w = (f64::from(self.tile_rect.width) * f64::from(self.scale)).round();
+        let scaled_h = (f64::from(self.tile_rect.height) * f64::from(self.scale)).round();
+        if !scaled_w.is_finite()
+            || !scaled_h.is_finite()
+            || scaled_w <= 0.0
+            || scaled_h <= 0.0
+            || scaled_w > f64::from(u32::MAX)
+            || scaled_h > f64::from(u32::MAX)
+        {
+            return Err(RenderError::invalid_request(
+                "scaled tile dimensions must be positive and fit in u32",
+            ));
+        }
+        Ok(((scaled_w as u32).max(1), (scaled_h as u32).max(1)))
+    }
 }
 
 /// Rendered tile payload.
@@ -161,6 +186,39 @@ impl RenderError {
             message: format!("{backend_name} backend is unavailable in this build"),
         }
     }
+
+    /// Creates a cancelled render error.
+    #[must_use]
+    pub fn cancelled() -> Self {
+        Self {
+            message: "render cancelled".to_string(),
+        }
+    }
+}
+
+/// Cooperative cancellation token for viewport tile render queues.
+#[derive(Debug, Clone, Default)]
+pub struct RenderCancelToken {
+    cancelled: Arc<AtomicBool>,
+}
+
+impl RenderCancelToken {
+    /// Creates an uncancelled token.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Marks the associated render request as cancelled.
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Release);
+    }
+
+    /// Returns true once [`Self::cancel`] has been called.
+    #[must_use]
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Acquire)
+    }
 }
 
 /// Abstract render backend.
@@ -170,6 +228,22 @@ pub trait RenderBackend: Send + Sync {
 
     /// Renders a tile.
     fn render_tile(&self, request: RenderTileRequest) -> Result<RenderedTile, RenderError>;
+
+    /// Renders a tile while honouring cooperative cancellation.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RenderError::cancelled()`] if cancelled before completion, or any backend error.
+    fn render_tile_cancellable(
+        &self,
+        request: RenderTileRequest,
+        cancel: &RenderCancelToken,
+    ) -> Result<RenderedTile, RenderError> {
+        if cancel.is_cancelled() {
+            return Err(RenderError::cancelled());
+        }
+        self.render_tile(request)
+    }
 
     /// Renders a deterministic page thumbnail.
     ///
@@ -353,5 +427,27 @@ mod tests {
         assert_eq!(cache.len(), 1);
         assert!(cache.get(&first_key).is_none());
         assert!(cache.get(&second_key).is_some());
+    }
+
+    #[test]
+    fn cancellable_render_stops_when_token_is_cancelled() {
+        let backend = NullRenderBackend;
+        let token = RenderCancelToken::new();
+        token.cancel();
+        let err = backend
+            .render_tile_cancellable(
+                RenderTileRequest {
+                    document_ref: "doc".to_string(),
+                    page_index: PageIndex(0),
+                    tile_rect: PdfRect::new(0.0, 0.0, 10.0, 10.0),
+                    scale: 1.0,
+                    rotation_degrees: 0,
+                    color_mode: ColorMode::Normal,
+                    acceleration: AccelerationPreference::CpuOnly,
+                },
+                &token,
+            )
+            .unwrap_err();
+        assert!(err.message.contains("cancelled"));
     }
 }

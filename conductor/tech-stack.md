@@ -10,8 +10,9 @@
 
 ## Rendering
 
-- `pdfium-render = "0.9.1"` in `fe_reader_render_pdfium`
-- Optional later: `wgpu = "29.0.3"`, `vello = "0.8.0"`, `skia-safe = "0.93.1"`
+- `hayro = "0.9.0"` (`#![forbid(unsafe_code)]`, `Apache-2.0 OR MIT`) in `fe_reader_render_hayro` as the pure-Rust CPU baseline and CI differential oracle.
+- `pdfium-render = "0.9.1"` in `fe_reader_render_pdfium` (isolated in an unprivileged worker subprocess behind `rendering_performance_promotion` for full-spec compatibility).
+- Optional later: `wgpu`, `vello`, `skia-safe` (disabled by default behind `rendering_performance_promotion`).
 
 ## UI
 
@@ -42,7 +43,9 @@
 
 ## Validation/security
 
-- `cargo deny`, `cargo audit`, `cargo vet`, `cargo fuzz`.
+- `cargo deny`, `cargo audit`, `cargo vet`, `cargo fuzz`, `proptest`.
+- `serde-saphyr` in `xtask` for YAML performance budget parsing (replaces deprecated `serde_yaml`).
+- `rusqlite` (WAL mode) in `fe_reader_storage` adapter for ACID journal/receipt storage; `sqlite-vec` strictly deferred to `frontier_intelligence_preview` (Wave 6+).
 - veraPDF external adapter for PDF/A/PDF/UA validation.
 
 
