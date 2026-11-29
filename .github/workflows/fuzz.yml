@@ -46,7 +46,7 @@ jobs:
       FUZZ_SECONDS: ${{ github.event_name == 'schedule' && '600' || '30' }}
     steps:
       - name: Checkout synthetic sources
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1; SHA pinned; ALLOW_VERSION_TAGS_DURING_BOOTSTRAP
         with:
           persist-credentials: false
       - name: Install pinned fuzz tools
@@ -57,7 +57,7 @@ jobs:
         run: bash fuzz/run.sh "$FUZZ_SECONDS"
       - name: Preserve exact run and reproduction evidence
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2; SHA pinned; ALLOW_VERSION_TAGS_DURING_BOOTSTRAP
         with:
           name: fuzz-${{ github.run_id }}-${{ github.run_attempt }}
           path: |

@@ -681,7 +681,7 @@ fn inspect_text_map_with_lopdf(bytes: &[u8], page_index: PageIndex) -> PdfTextMa
                 .get_page_contents(page_id)
                 .into_iter()
                 .map(|object_id| {
-                    let bytes = document.get_page_content(page_id).unwrap_or_default();
+                    let bytes = document.get_page_content(page_id);
                     PdfContentStreamDiagnostic {
                         object_id: format_object_id(object_id),
                         byte_len: bytes.len(),
