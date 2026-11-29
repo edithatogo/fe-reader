@@ -147,6 +147,49 @@ enum Command {
     },
     /// Validate local JSON schemas and contract scaffolding.
     ValidateSchemas,
+    /// List the stable shared workflow facade operations.
+    FacadeList {
+        /// Emit JSON output.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Apply an approved metadata update (plan id, hash and approval token required).
+    MetadataApply {
+        /// Input PDF.
+        path: String,
+        /// Output PDF.
+        #[arg(long)]
+        out: String,
+        /// `/Info` key.
+        #[arg(long)]
+        key: String,
+        /// New value.
+        #[arg(long)]
+        value: String,
+        /// Approved patch plan id.
+        #[arg(long)]
+        plan_id: String,
+        /// SHA-256 of the input the plan was approved against.
+        #[arg(long)]
+        expected_sha256: String,
+        /// Explicit approval token.
+        #[arg(long)]
+        approval_token: String,
+        /// Write mode: incremental, full or sanitizing.
+        #[arg(long, default_value = "incremental")]
+        write_mode: String,
+        /// Write the (signed, if a key is given) receipt JSON here.
+        #[arg(long)]
+        receipt_out: Option<String>,
+        /// 64-hex Ed25519 secret key used to sign the receipt.
+        #[arg(long)]
+        sign_key_hex: Option<String>,
+    },
+    /// Verify a signed receipt envelope JSON file.
+    ReceiptVerify {
+        /// Signed receipt envelope path.
+        path: String,
+    },
     /// Explain the default security decision for a representative action.
     Policy {
         /// Action to evaluate: read, plan, apply, export, external-tool, automation, plugin, network.
@@ -920,6 +963,77 @@ fn main() -> Result<()> {
                 println!("cache_key={}", tile.cache_key);
                 println!("plan_id={}", plan.plan_id.0);
             }
+        }
+        Command::FacadeList { json } => {
+            let catalog = fe_reader_facade::WorkflowFacade::catalog();
+            if json {
+                println!("{}", serde_json::to_string_pretty(catalog)?);
+            } else {
+                for op in catalog {
+                    println!(
+                        "{} risk={:?} mutating={}",
+                        op.operation_id, op.risk_level, op.mutating
+                    );
+                }
+            }
+        }
+        Command::MetadataApply {
+            path,
+            out,
+            key,
+            value,
+            plan_id,
+            expected_sha256,
+            approval_token,
+            write_mode,
+            receipt_out,
+            sign_key_hex,
+        } => {
+            let write_mode = match write_mode.as_str() {
+                "incremental" => fe_reader_core::WriteMode::IncrementalAppend,
+                "full" => fe_reader_core::WriteMode::FullRewrite,
+                "sanitizing" => fe_reader_core::WriteMode::SanitizingRewrite,
+                other => bail!("unsupported write mode '{other}'"),
+            };
+            let sign_key_bytes = sign_key_hex
+                .map(|hex| -> Result<[u8; 32]> {
+                    let bytes = (0..hex.len())
+                        .step_by(2)
+                        .map(|i| u8::from_str_radix(hex.get(i..i + 2).unwrap_or("zz"), 16))
+                        .collect::<Result<Vec<u8>, _>>()?;
+                    bytes
+                        .try_into()
+                        .map_err(|_| anyhow::anyhow!("sign key must be 64 hex characters"))
+                })
+                .transpose()?;
+            let response = fe_reader_facade::WorkflowFacade::apply_metadata_update(
+                fe_reader_facade::FacadeMetadataApplyRequest {
+                    source: OperationSource::Cli,
+                    input_path: path.into(),
+                    output_path: out.into(),
+                    key,
+                    value,
+                    write_mode,
+                    plan_id,
+                    expected_sha256_hex: expected_sha256,
+                    approval_token,
+                    sign_key_bytes,
+                },
+            )?;
+            if let Some(receipt_path) = receipt_out {
+                let body = match &response.signed_envelope {
+                    Some(envelope) => serde_json::to_string_pretty(envelope)?,
+                    None => serde_json::to_string_pretty(&response.receipt)?,
+                };
+                std::fs::write(receipt_path, body)?;
+            }
+            println!("{}", serde_json::to_string_pretty(&response)?);
+        }
+        Command::ReceiptVerify { path } => {
+            let envelope: fe_reader_storage::SignedReceiptEnvelope =
+                serde_json::from_slice(&std::fs::read(&path)?)?;
+            fe_reader_facade::WorkflowFacade::verify_receipt_envelope(&envelope)?;
+            println!("receipt verified: {}", envelope.canonical_sha256_hex);
         }
         Command::ValidateSchemas => {
             println!("schema validation is delegated to scripts/validate_schemas.py in Wave 0");

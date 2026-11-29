@@ -25,6 +25,8 @@ members = [
   "crates/fe_reader_accessibility",
   "crates/fe_reader_quality_dashboard",
   "crates/fe_reader_platform",
+  "crates/fe_reader_storage",
+  "crates/fe_reader_facade",
   "crates/fe_reader_cli",
   "crates/fe_reader_uniffi",
   "crates/fe_reader_c_abi",
@@ -93,6 +95,10 @@ rayon = "1.12.0"
 dashmap = "6.1.0"
 mimalloc = "0.1.50"
 proptest = "1.12"
+
+# Persistence & cryptographic provenance (adapters only)
+rusqlite = { version = "0.43", features = ["bundled"] }
+ed25519-dalek = "3.0"
 
 [profile.dev]
 opt-level = 0

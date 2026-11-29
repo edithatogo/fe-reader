@@ -1,0 +1,14 @@
+[package]
+name = "fe_reader_storage"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+fe_reader_core = { path = "../fe_reader_core" }
+rusqlite.workspace = true
+ed25519-dalek.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

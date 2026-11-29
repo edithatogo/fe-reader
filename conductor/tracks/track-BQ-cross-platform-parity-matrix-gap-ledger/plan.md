@@ -2,17 +2,17 @@
 
 ## Phase BQ1: Matrix Contract
 
-- [ ] Task: Review `docs/platform-parity-matrix.json`, `schemas/platform-parity-matrix.schema.json` and `scripts/platform_parity_matrix_check.py`.
-- [ ] Task: Ensure the matrix covers all target platforms and the required full-workflow capability families.
-- [ ] Task: Add missing evidence paths or limitations without inflating support claims.
-- [ ] Task: Run `python3 scripts/platform_parity_matrix_check.py`.
+- [x] Task: Review `docs/platform-parity-matrix.json`, `schemas/platform-parity-matrix.schema.json` and `scripts/platform_parity_matrix_check.py`.
+- [x] Task: Ensure the matrix covers all target platforms and the required full-workflow capability families.
+- [x] Task: Add missing evidence paths or limitations without inflating support claims.
+- [x] Task: Run `python3 scripts/platform_parity_matrix_check.py`.
 
 ## Phase BQ2: Claim Boundary
 
-- [ ] Task: Align matrix statuses with `docs/pdf-baseline-parity-matrix.json`, `docs/platform-integration-plan.md` and `packaging/registry-status.yaml`.
-- [ ] Task: Ensure external release gates are represented as `external-gate`, not pending implementation.
-- [ ] Task: Confirm mutating capabilities require the canonical mutation pipeline.
-- [ ] Task: Run `python3 scripts/pdf_baseline_parity_check.py` and `python3 scripts/platform_parity_matrix_check.py`.
+- [x] Task: Align matrix statuses with `docs/pdf-baseline-parity-matrix.json`, `docs/platform-integration-plan.md` and `packaging/registry-status.yaml`.
+- [x] Task: Ensure external release gates are represented as `external-gate`, not pending implementation.
+- [x] Task: Confirm mutating capabilities require the canonical mutation pipeline.
+- [x] Task: Run `python3 scripts/pdf_baseline_parity_check.py` and `python3 scripts/platform_parity_matrix_check.py`.
 
 ## Phase BQ3: Conductor Closeout
 

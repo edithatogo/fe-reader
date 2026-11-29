@@ -12,6 +12,9 @@ use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::Path;
 
+mod writer;
+pub use writer::*;
+
 /// Crate name exposed for smoke tests and workspace health checks.
 pub const CRATE_NAME: &str = env!("CARGO_PKG_NAME");
 

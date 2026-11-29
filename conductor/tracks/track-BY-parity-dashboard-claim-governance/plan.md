@@ -2,17 +2,17 @@
 
 ## Phase BY1: Dashboard Data Model
 
-- [ ] Task: Define local dashboard data generated from platform parity, PDF parity and QA reports.
-- [ ] Task: Add a deterministic dashboard generator under `target/platform-reports/`.
-- [ ] Task: Add checker coverage for supported, plan-only, documented limitation and external-gate counts.
-- [ ] Task: Run the dashboard checker.
+- [x] Task: Define local dashboard data generated from platform parity, PDF parity and QA reports.
+- [x] Task: Add a deterministic dashboard generator under `target/platform-reports/`.
+- [x] Task: Add checker coverage for supported, plan-only, documented limitation and external-gate counts.
+- [x] Task: Run the dashboard checker.
 
 ## Phase BY2: Claim Governance
 
-- [ ] Task: Scan public docs and release surfaces for platform parity claims.
-- [ ] Task: Fail claims that lack supported matrix evidence or documented limitations.
-- [ ] Task: Preserve separate external-gate wording for signing, stores and registries.
-- [ ] Task: Run claim-governance checks with PDF parity checks.
+- [x] Task: Scan public docs and release surfaces for platform parity claims.
+- [x] Task: Fail claims that lack supported matrix evidence or documented limitations.
+- [x] Task: Preserve separate external-gate wording for signing, stores and registries.
+- [x] Task: Run claim-governance checks with PDF parity checks.
 
 ## Phase BY3: Conductor Closeout
 
