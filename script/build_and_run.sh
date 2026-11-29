@@ -148,8 +148,10 @@ fi
 
 if [[ "$VERIFY" -eq 1 ]]; then
   "$EXECUTABLE_PATH" "${app_args[@]}" &
-else
+elif [[ ${#app_args[@]} -gt 0 ]]; then
   open -n "$APP_BUNDLE" --args "${app_args[@]}"
+else
+  open -n "$APP_BUNDLE"
 fi
 
 if [[ "$VERIFY" -eq 1 ]]; then
