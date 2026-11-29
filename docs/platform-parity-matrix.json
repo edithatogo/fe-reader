@@ -57,7 +57,9 @@
           "status": "plan-only",
           "evidence": [
             "contracts/platform/android-intents/AndroidManifest.contract.xml",
-            "scripts/android_emulator_smoke.sh"
+            "scripts/android_emulator_smoke.sh",
+            "native/android/FeReaderMobileShell.kt",
+            "scripts/mobile_shell_smoke.py"
           ],
           "limitation": "Android has intent and UniFFI smoke coverage, but no shipped reader shell yet."
         },
@@ -65,7 +67,9 @@
           "status": "plan-only",
           "evidence": [
             "contracts/platform/ios-appintents/FeReaderAppIntents.swift",
-            "scripts/mobile_smoke_bindings_check.py"
+            "scripts/mobile_smoke_bindings_check.py",
+            "native/ios/FeReaderMobileShell.swift",
+            "scripts/mobile_shell_smoke.py"
           ],
           "limitation": "iOS has App Intents and UniFFI smoke coverage, but no shipped reader shell yet."
         },
@@ -125,7 +129,9 @@
           "status": "plan-only",
           "evidence": [
             "scripts/mobile_smoke_bindings_check.py",
-            "scripts/android_emulator_smoke.sh"
+            "scripts/android_emulator_smoke.sh",
+            "native/android/FeReaderMobileShell.kt",
+            "scripts/mobile_shell_smoke.py"
           ],
           "limitation": "Android navigation/search needs native wrapper implementation."
         },
@@ -133,7 +139,9 @@
           "status": "plan-only",
           "evidence": [
             "scripts/mobile_smoke_bindings_check.py",
-            "contracts/platform/ios-appintents/FeReaderAppIntents.swift"
+            "contracts/platform/ios-appintents/FeReaderAppIntents.swift",
+            "native/ios/FeReaderMobileShell.swift",
+            "scripts/mobile_shell_smoke.py"
           ],
           "limitation": "iOS navigation/search needs native wrapper implementation."
         },
@@ -193,7 +201,9 @@
           "status": "plan-only",
           "evidence": [
             "scripts/mobile_public_launch_check.py",
-            "scripts/mobile_smoke_bindings_check.py"
+            "scripts/mobile_smoke_bindings_check.py",
+            "native/android/FeReaderMobileShell.kt",
+            "scripts/mobile_shell_smoke.py"
           ],
           "limitation": "Android diagnostics need native wrapper UI evidence."
         },
@@ -201,7 +211,9 @@
           "status": "plan-only",
           "evidence": [
             "scripts/mobile_public_launch_check.py",
-            "scripts/mobile_smoke_bindings_check.py"
+            "scripts/mobile_smoke_bindings_check.py",
+            "native/ios/FeReaderMobileShell.swift",
+            "scripts/mobile_shell_smoke.py"
           ],
           "limitation": "iOS diagnostics need native wrapper UI evidence."
         },

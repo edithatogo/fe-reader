@@ -253,6 +253,86 @@ fn write_mode_name(write_mode: WriteMode) -> &'static str {
     }
 }
 
+/// Plans a mobile workflow action (read-only diagnostics or plan-only mutation) without
+/// ever setting `approved_for_apply = true`.
+#[must_use]
+#[uniffi::export]
+pub fn plan_mobile_workflow_action(
+    source: FeOperationSource,
+    document_id: String,
+    action: String,
+) -> FePatchPlan {
+    let is_mutation = matches!(
+        action.as_str(),
+        "annotate" | "form_fill" | "page_org" | "redact" | "convert"
+    );
+    let core_source = match source {
+        FeOperationSource::Ui => OperationSource::Ui,
+        FeOperationSource::Cli => OperationSource::Cli,
+        FeOperationSource::Mcp => OperationSource::Mcp,
+        FeOperationSource::Automation => OperationSource::Automation,
+        FeOperationSource::Web => OperationSource::Web,
+        FeOperationSource::Plugin => OperationSource::Plugin,
+    };
+    let intent = if is_mutation {
+        OperationIntent::mutation(
+            core_source,
+            DocumentId(document_id),
+            OperationKind::PlanMutation,
+            format!("mobile_{action}"),
+        )
+    } else {
+        OperationIntent::read_only(
+            core_source,
+            DocumentId(document_id),
+            format!("mobile_{action}"),
+        )
+    };
+    let op = match action.as_str() {
+        "redact" => PatchOperation::RedactRegion {
+            page_index: 0,
+            region: "0,0,100,20".to_string(),
+        },
+        "annotate" => PatchOperation::PlaceStamp {
+            page_index: 0,
+            stamp_ref: "mobile-annotation".to_string(),
+        },
+        "page_org" => PatchOperation::RotatePages {
+            page_indexes: vec![0],
+            rotation_degrees: 90,
+        },
+        "form_fill" => PatchOperation::SetMetadata {
+            key: "MobileFormDraft".to_string(),
+            value: "plan-only".to_string(),
+        },
+        _ => PatchOperation::Noop,
+    };
+    let mut plan = PatchPlan::draft(&intent, format!("mobile workflow: {action}"), vec![op]);
+    plan.approved_for_apply = false;
+    FePatchPlan {
+        plan_id: plan.plan_id.0,
+        intent_id: plan.intent_id.0,
+        document_id: plan.document_id.0,
+        summary: plan.summary,
+        write_mode: match plan.write_mode {
+            WriteMode::NoWrite => "no_write".to_string(),
+            WriteMode::IncrementalAppend => "incremental_append".to_string(),
+            WriteMode::FullRewrite => "full_rewrite".to_string(),
+            WriteMode::SanitizingRewrite => "sanitizing_rewrite".to_string(),
+        },
+        risk_level: match plan.risk_level {
+            RiskLevel::ReadOnly => FeRiskLevel::ReadOnly,
+            RiskLevel::LocalState => FeRiskLevel::LocalState,
+            RiskLevel::DocumentMutation => FeRiskLevel::DocumentMutation,
+            RiskLevel::HighRisk => FeRiskLevel::HighRisk,
+        },
+        transformation_graph_id: plan.transformation_graph_id,
+        transformation_passes: plan.transformation_passes,
+        approved_for_apply: plan.approved_for_apply,
+        operation_count: plan.operations.len() as u32,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

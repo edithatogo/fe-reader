@@ -252,8 +252,8 @@ Native UX refinement rules:
 
 ---
 
-- [ ] **Track: Mobile Shell Parity**
-*Link: [./tracks/track-BT-mobile-shell-parity/](./tracks/track-BT-mobile-shell-parity/)*
+- [x] **Track: Mobile Shell Parity**
+*Link: [./archive/track-BT-mobile-shell-parity/](./archive/track-BT-mobile-shell-parity/)*
 
 ---
 
