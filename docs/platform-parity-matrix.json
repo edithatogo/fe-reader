@@ -30,7 +30,9 @@
           "evidence": [
             "native/macos/FeReaderNativeApp.swift",
             "script/build_and_run.sh",
-            "scripts/native_preview_check.py"
+            "scripts/native_preview_check.py",
+            "fixtures/platform/qa-manifest.json",
+            "scripts/cross_platform_qa_smoke.py"
           ]
         },
         "windows": {
@@ -39,7 +41,9 @@
             "scripts/install_windows.ps1",
             "packaging/windows/nsis/installer-notes.md",
             "apps/desktop-tauri/src/App.svelte",
-            "scripts/desktop_shell_smoke.py"
+            "scripts/desktop_shell_smoke.py",
+            "fixtures/platform/qa-manifest.json",
+            "scripts/cross_platform_qa_smoke.py"
           ],
           "limitation": "Windows has CLI install and packaging surfaces, but no public-quality reader shell yet."
         },
@@ -49,7 +53,9 @@
             "scripts/linux_container_smoke.sh",
             "packaging/linux/appimage/appimage-notes.md",
             "apps/desktop-tauri/src/App.svelte",
-            "scripts/desktop_shell_smoke.py"
+            "scripts/desktop_shell_smoke.py",
+            "fixtures/platform/qa-manifest.json",
+            "scripts/cross_platform_qa_smoke.py"
           ],
           "limitation": "Linux has container/package evidence, but no public-quality reader shell yet."
         },
@@ -59,7 +65,9 @@
             "contracts/platform/android-intents/AndroidManifest.contract.xml",
             "scripts/android_emulator_smoke.sh",
             "native/android/FeReaderMobileShell.kt",
-            "scripts/mobile_shell_smoke.py"
+            "scripts/mobile_shell_smoke.py",
+            "fixtures/platform/qa-manifest.json",
+            "scripts/cross_platform_qa_smoke.py"
           ],
           "limitation": "Android has intent and UniFFI smoke coverage, but no shipped reader shell yet."
         },
@@ -69,7 +77,9 @@
             "contracts/platform/ios-appintents/FeReaderAppIntents.swift",
             "scripts/mobile_smoke_bindings_check.py",
             "native/ios/FeReaderMobileShell.swift",
-            "scripts/mobile_shell_smoke.py"
+            "scripts/mobile_shell_smoke.py",
+            "fixtures/platform/qa-manifest.json",
+            "scripts/cross_platform_qa_smoke.py"
           ],
           "limitation": "iOS has App Intents and UniFFI smoke coverage, but no shipped reader shell yet."
         },
@@ -79,7 +89,9 @@
             "contracts/web/postmessage-contract.md",
             "scripts/web_postmessage_contract_smoke.py",
             "apps/web-pwa/index.html",
-            "scripts/web_extension_shell_smoke.py"
+            "scripts/web_extension_shell_smoke.py",
+            "fixtures/platform/qa-manifest.json",
+            "scripts/cross_platform_qa_smoke.py"
           ],
           "limitation": "Web local file access remains contract-only until a PWA shell lands."
         },
@@ -89,7 +101,9 @@
             "contracts/web/postmessage-contract.md",
             "scripts/browser_extension_contract_smoke.py",
             "apps/browser-extension/handoff.mjs",
-            "scripts/web_extension_shell_smoke.py"
+            "scripts/web_extension_shell_smoke.py",
+            "fixtures/platform/qa-manifest.json",
+            "scripts/cross_platform_qa_smoke.py"
           ],
           "limitation": "Browser extension handoff remains contract-only until an extension shell lands."
         }
@@ -106,7 +120,9 @@
           "status": "supported",
           "evidence": [
             "native/macos/FeReaderNativeApp.swift",
-            "docs/stable-reader-readiness.md"
+            "docs/stable-reader-readiness.md",
+            "fixtures/platform/qa-manifest.json",
+            "scripts/cross_platform_qa_smoke.py"
           ]
         },
         "windows": {
@@ -115,7 +131,9 @@
             "docs/platform-integration-plan.md",
             "scripts/platform_search_contract_smoke.py",
             "apps/desktop-tauri/src/App.svelte",
-            "scripts/desktop_shell_smoke.py"
+            "scripts/desktop_shell_smoke.py",
+            "fixtures/platform/qa-manifest.json",
+            "scripts/cross_platform_qa_smoke.py"
           ],
           "limitation": "Windows navigation/search needs desktop shell implementation."
         },
@@ -125,7 +143,9 @@
             "docs/platform-integration-plan.md",
             "scripts/platform_search_contract_smoke.py",
             "apps/desktop-tauri/src/App.svelte",
-            "scripts/desktop_shell_smoke.py"
+            "scripts/desktop_shell_smoke.py",
+            "fixtures/platform/qa-manifest.json",
+            "scripts/cross_platform_qa_smoke.py"
           ],
           "limitation": "Linux navigation/search needs desktop shell implementation."
         },
@@ -135,7 +155,9 @@
             "scripts/mobile_smoke_bindings_check.py",
             "scripts/android_emulator_smoke.sh",
             "native/android/FeReaderMobileShell.kt",
-            "scripts/mobile_shell_smoke.py"
+            "scripts/mobile_shell_smoke.py",
+            "fixtures/platform/qa-manifest.json",
+            "scripts/cross_platform_qa_smoke.py"
           ],
           "limitation": "Android navigation/search needs native wrapper implementation."
         },
@@ -145,7 +167,9 @@
             "scripts/mobile_smoke_bindings_check.py",
             "contracts/platform/ios-appintents/FeReaderAppIntents.swift",
             "native/ios/FeReaderMobileShell.swift",
-            "scripts/mobile_shell_smoke.py"
+            "scripts/mobile_shell_smoke.py",
+            "fixtures/platform/qa-manifest.json",
+            "scripts/cross_platform_qa_smoke.py"
           ],
           "limitation": "iOS navigation/search needs native wrapper implementation."
         },
@@ -155,7 +179,9 @@
             "contracts/web/postmessage-contract.md",
             "scripts/web_postmessage_contract_smoke.py",
             "apps/web-pwa/index.html",
-            "scripts/web_extension_shell_smoke.py"
+            "scripts/web_extension_shell_smoke.py",
+            "fixtures/platform/qa-manifest.json",
+            "scripts/cross_platform_qa_smoke.py"
           ],
           "limitation": "PWA navigation/search needs web shell implementation."
         },
@@ -165,7 +191,9 @@
             "docs/external-application-integrations.md",
             "scripts/browser_extension_contract_smoke.py",
             "apps/browser-extension/handoff.mjs",
-            "scripts/web_extension_shell_smoke.py"
+            "scripts/web_extension_shell_smoke.py",
+            "fixtures/platform/qa-manifest.json",
+            "scripts/cross_platform_qa_smoke.py"
           ],
           "limitation": "Browser extension should inspect or hand off PDFs, not become the full reader by default."
         }
@@ -182,7 +210,9 @@
           "status": "supported",
           "evidence": [
             "native/macos/FeReaderNativeApp.swift",
-            "scripts/accessibility_audit_smoke.py"
+            "scripts/accessibility_audit_smoke.py",
+            "fixtures/platform/qa-manifest.json",
+            "scripts/cross_platform_qa_smoke.py"
           ]
         },
         "windows": {
@@ -191,7 +221,9 @@
             "scripts/accessibility_audit_smoke.py",
             "docs/platform-test-workflows.md",
             "apps/desktop-tauri/src/App.svelte",
-            "scripts/desktop_shell_smoke.py"
+            "scripts/desktop_shell_smoke.py",
+            "fixtures/platform/qa-manifest.json",
+            "scripts/cross_platform_qa_smoke.py"
           ],
           "limitation": "Windows diagnostics need desktop shell wiring."
         },
@@ -201,7 +233,9 @@
             "scripts/accessibility_audit_smoke.py",
             "docs/platform-test-workflows.md",
             "apps/desktop-tauri/src/App.svelte",
-            "scripts/desktop_shell_smoke.py"
+            "scripts/desktop_shell_smoke.py",
+            "fixtures/platform/qa-manifest.json",
+            "scripts/cross_platform_qa_smoke.py"
           ],
           "limitation": "Linux diagnostics need desktop shell wiring."
         },
@@ -211,7 +245,9 @@
             "scripts/mobile_public_launch_check.py",
             "scripts/mobile_smoke_bindings_check.py",
             "native/android/FeReaderMobileShell.kt",
-            "scripts/mobile_shell_smoke.py"
+            "scripts/mobile_shell_smoke.py",
+            "fixtures/platform/qa-manifest.json",
+            "scripts/cross_platform_qa_smoke.py"
           ],
           "limitation": "Android diagnostics need native wrapper UI evidence."
         },
@@ -221,7 +257,9 @@
             "scripts/mobile_public_launch_check.py",
             "scripts/mobile_smoke_bindings_check.py",
             "native/ios/FeReaderMobileShell.swift",
-            "scripts/mobile_shell_smoke.py"
+            "scripts/mobile_shell_smoke.py",
+            "fixtures/platform/qa-manifest.json",
+            "scripts/cross_platform_qa_smoke.py"
           ],
           "limitation": "iOS diagnostics need native wrapper UI evidence."
         },
@@ -231,7 +269,9 @@
             "scripts/web_postmessage_contract_smoke.py",
             "contracts/web/postmessage-contract.md",
             "apps/web-pwa/index.html",
-            "scripts/web_extension_shell_smoke.py"
+            "scripts/web_extension_shell_smoke.py",
+            "fixtures/platform/qa-manifest.json",
+            "scripts/cross_platform_qa_smoke.py"
           ],
           "limitation": "PWA diagnostics remain postMessage-contract only."
         },
@@ -241,7 +281,9 @@
             "scripts/browser_extension_contract_smoke.py",
             "docs/external-application-integrations.md",
             "apps/browser-extension/handoff.mjs",
-            "scripts/web_extension_shell_smoke.py"
+            "scripts/web_extension_shell_smoke.py",
+            "fixtures/platform/qa-manifest.json",
+            "scripts/cross_platform_qa_smoke.py"
           ],
           "limitation": "Browser extension diagnostics are limited to inspect/handoff."
         }

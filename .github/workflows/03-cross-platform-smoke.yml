@@ -26,3 +26,4 @@ jobs:
       - run: cargo metadata --format-version=1
       - run: cargo test -p fe_reader_core -p fe_reader_pdf_model -p fe_reader_security -p fe_reader_cli
       - run: cargo run -p fe_reader_cli -- doctor
+      - run: python3 scripts/cross_platform_qa_smoke.py

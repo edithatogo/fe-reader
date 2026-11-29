@@ -1,0 +1,48 @@
+{
+  "manifest_version": "0.1.0",
+  "shared_fixture": "fixtures/corpus/basic/text-search-fixture.pdf",
+  "scenarios": [
+    "launch",
+    "open",
+    "search",
+    "accessibility",
+    "performance"
+  ],
+  "platforms": [
+    {
+      "id": "macos",
+      "smoke_check": "scripts/desktop_shell_smoke.py",
+      "real_device_gate": false
+    },
+    {
+      "id": "windows",
+      "smoke_check": "scripts/desktop_shell_smoke.py",
+      "real_device_gate": true
+    },
+    {
+      "id": "linux",
+      "smoke_check": "scripts/desktop_shell_smoke.py",
+      "real_device_gate": true
+    },
+    {
+      "id": "android",
+      "smoke_check": "scripts/mobile_shell_smoke.py",
+      "real_device_gate": true
+    },
+    {
+      "id": "ios",
+      "smoke_check": "scripts/mobile_shell_smoke.py",
+      "real_device_gate": true
+    },
+    {
+      "id": "web_local_pwa",
+      "smoke_check": "scripts/web_extension_shell_smoke.py",
+      "real_device_gate": false
+    },
+    {
+      "id": "browser_extension",
+      "smoke_check": "scripts/web_extension_shell_smoke.py",
+      "real_device_gate": false
+    }
+  ]
+}

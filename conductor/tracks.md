@@ -267,8 +267,8 @@ Native UX refinement rules:
 
 ---
 
-- [ ] **Track: Cross-Platform Corpus, UI, Accessibility and Performance QA**
-*Link: [./tracks/track-BW-cross-platform-corpus-ui-accessibility-performance-qa/](./tracks/track-BW-cross-platform-corpus-ui-accessibility-performance-qa/)*
+- [x] **Track: Cross-Platform Corpus, UI, Accessibility and Performance QA**
+*Link: [./archive/track-BW-cross-platform-corpus-ui-accessibility-performance-qa/](./archive/track-BW-cross-platform-corpus-ui-accessibility-performance-qa/)*
 
 ---
 
