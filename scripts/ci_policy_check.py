@@ -155,8 +155,8 @@ for wf in workflow_dir.glob('*.yml'):
             build_uses = {step.get("uses") for step in build_steps if isinstance(step, dict)}
             deploy_uses = {step.get("uses") for step in deploy_steps if isinstance(step, dict)}
             for action in [
-                'actions/checkout@v6 # ALLOW_VERSION_TAGS_DURING_BOOTSTRAP',
-                'actions/setup-node@v6 # ALLOW_VERSION_TAGS_DURING_BOOTSTRAP',
+                'actions/checkout@v7 # ALLOW_VERSION_TAGS_DURING_BOOTSTRAP',
+                'actions/setup-node@v7 # ALLOW_VERSION_TAGS_DURING_BOOTSTRAP',
                 'actions/configure-pages@v6 # ALLOW_VERSION_TAGS_DURING_BOOTSTRAP',
                 'actions/upload-pages-artifact@v5 # ALLOW_VERSION_TAGS_DURING_BOOTSTRAP',
                 'actions/deploy-pages@v5 # ALLOW_VERSION_TAGS_DURING_BOOTSTRAP',
