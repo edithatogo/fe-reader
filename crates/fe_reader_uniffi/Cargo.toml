@@ -13,6 +13,3 @@ doctest = false
 anyhow.workspace = true
 uniffi.workspace = true
 fe_reader_core = { path = "../fe_reader_core" }
-
-[build-dependencies]
-uniffi.workspace = true
