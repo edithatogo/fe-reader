@@ -48,6 +48,7 @@ if tauri_lib.exists():
         "desktop_search_document",
         "desktop_semantic_overlay",
         "desktop_plan_metadata_update",
+        "desktop_plan_workflow_action",
     ]:
         if cmd not in text:
             failures.append(f"src-tauri/src/lib.rs missing command: {cmd}")
@@ -57,6 +58,15 @@ if tauri_lib.exists():
 core_toml = (ROOT / "crates/fe_reader_core/Cargo.toml").read_text(encoding="utf-8")
 if "fe_reader_desktop_bridge" in core_toml or "tauri" in core_toml:
     failures.append("fe_reader_core must not depend on desktop bridge or tauri")
+
+for os_surface in [
+    "native/macos/FeReaderNativeApp.swift",
+    "script/build_and_run.sh",
+    "scripts/install_windows.ps1",
+    "scripts/linux_container_smoke.sh",
+]:
+    if not (ROOT / os_surface).exists():
+        failures.append(f"missing desktop surface check file: {os_surface}")
 
 if failures:
     print("\n".join(failures), file=sys.stderr)

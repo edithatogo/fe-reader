@@ -247,8 +247,8 @@ Native UX refinement rules:
 
 ---
 
-- [ ] **Track: Desktop Shell Parity**
-*Link: [./tracks/track-BS-desktop-shell-parity/](./tracks/track-BS-desktop-shell-parity/)*
+- [x] **Track: Desktop Shell Parity**
+*Link: [./archive/track-BS-desktop-shell-parity/](./archive/track-BS-desktop-shell-parity/)*
 
 ---
 

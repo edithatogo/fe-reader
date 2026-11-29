@@ -10,13 +10,13 @@
 ## Phase BS2: Reader and Workflow Parity
 
 - [x] Task: Wire navigation, zoom, search, inspect, validate and accessibility-report actions.
-- [ ] Task: Add plan-only annotations, forms, page organization, redaction and conversion action surfaces.
+- [x] Task: Add plan-only annotations, forms, page organization, redaction and conversion action surfaces.
 - [x] Task: Ensure write-capable actions produce plans and never direct mutations.
-- [ ] Task: Update `docs/platform-parity-matrix.json` statuses and evidence.
+- [x] Task: Update `docs/platform-parity-matrix.json` statuses and evidence.
 
 ## Phase BS3: Desktop QA and Closeout
 
-- [ ] Task: Add macOS, Windows and Linux desktop shell smoke checks.
-- [ ] Task: Run `python3 scripts/platform_parity_matrix_check.py` and desktop-focused CI checks.
-- [ ] Task: Run `conductor-review`, apply high-confidence fixes and rerun focused validation.
-- [ ] Task: Commit, add a `refs/notes/conductor` note, push commits and notes, wait for required GitHub Actions, then archive the track.
+- [x] Task: Add macOS, Windows and Linux desktop shell smoke checks.
+- [x] Task: Run `python3 scripts/platform_parity_matrix_check.py` and desktop-focused CI checks.
+- [x] Task: Run `conductor-review`, apply high-confidence fixes and rerun focused validation.
+- [x] Task: Commit, add a `refs/notes/conductor` note, push commits and notes, wait for required GitHub Actions, then archive the track.

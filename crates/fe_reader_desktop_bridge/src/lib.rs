@@ -8,7 +8,9 @@
 #![warn(missing_docs)]
 
 use fe_reader_accessibility::AccessibilityAuditReport;
-use fe_reader_core::{OperationSource, WriteMode};
+use fe_reader_core::{
+    OperationIntent, OperationKind, OperationSource, PatchOperation, PatchPlan, WriteMode,
+};
 use fe_reader_facade::{
     FacadeError, FacadeMetadataApplyRequest, FacadeMetadataApplyResponse,
     FacadeMetadataPlanResponse, FacadeOperationSpec, WorkflowFacade,
@@ -96,6 +98,22 @@ pub struct SemanticOverlayNode {
     pub bbox: Option<PdfRect>,
     /// True when `/StructTreeRoot` was present in the PDF catalog.
     pub from_struct_tree: bool,
+}
+
+/// Plan-only workflow action categories exposed by the desktop shell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DesktopWorkflowKind {
+    /// Plan-only annotation placement.
+    Annotation,
+    /// Plan-only form field update.
+    FormFill,
+    /// Plan-only page organization (rotate/delete/reorder).
+    PageOrganization,
+    /// Plan-only secure redaction.
+    Redaction,
+    /// Plan-only format conversion.
+    Conversion,
 }
 
 /// Desktop search response.
@@ -325,6 +343,59 @@ impl DesktopShellState {
         )?)
     }
 
+    /// Plans a workflow action (annotations, forms, page org, redaction, conversion) without
+    /// mutating any document bytes (`approved_for_apply` is always `false`).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the PDF cannot be read.
+    pub fn plan_workflow_action(
+        &self,
+        path: impl AsRef<Path>,
+        kind: DesktopWorkflowKind,
+    ) -> Result<PatchPlan, DesktopBridgeError> {
+        let summary = WorkflowFacade::inspect(path)?;
+        let (label, op) = match kind {
+            DesktopWorkflowKind::Annotation => (
+                "plan_annotation",
+                PatchOperation::PlaceStamp {
+                    page_index: 0,
+                    stamp_ref: "annotation-draft".to_string(),
+                },
+            ),
+            DesktopWorkflowKind::FormFill => (
+                "plan_form_fill",
+                PatchOperation::SetMetadata {
+                    key: "FormDraft".to_string(),
+                    value: "plan-only".to_string(),
+                },
+            ),
+            DesktopWorkflowKind::PageOrganization => (
+                "plan_page_organization",
+                PatchOperation::RotatePages {
+                    page_indexes: vec![0],
+                    rotation_degrees: 90,
+                },
+            ),
+            DesktopWorkflowKind::Redaction => (
+                "plan_redaction",
+                PatchOperation::RedactRegion {
+                    page_index: 0,
+                    region: "0,0,100,20".to_string(),
+                },
+            ),
+            DesktopWorkflowKind::Conversion => ("plan_conversion", PatchOperation::Noop),
+        };
+        let intent = OperationIntent::mutation(
+            OperationSource::Ui,
+            summary.document_id,
+            OperationKind::PlanMutation,
+            label,
+        )
+        .with_document_fingerprint(summary.fingerprint);
+        Ok(PatchPlan::draft(&intent, label, vec![op]))
+    }
+
     /// Applies an approved metadata update from the UI shell with explicit plan id, hash, and
     /// approval token.
     ///
@@ -441,6 +512,20 @@ mod tests {
             .plan_metadata_update(FIXTURE, "Title", "Desktop", WriteMode::IncrementalAppend)
             .unwrap();
         assert!(!plan.plan.approved_for_apply);
+
+        for kind in [
+            DesktopWorkflowKind::Annotation,
+            DesktopWorkflowKind::FormFill,
+            DesktopWorkflowKind::PageOrganization,
+            DesktopWorkflowKind::Redaction,
+            DesktopWorkflowKind::Conversion,
+        ] {
+            let wf_plan = state.plan_workflow_action(FIXTURE, kind).unwrap();
+            assert!(!wf_plan.approved_for_apply);
+            if kind == DesktopWorkflowKind::Redaction {
+                assert_eq!(wf_plan.write_mode, WriteMode::SanitizingRewrite);
+            }
+        }
     }
 
     #[test]

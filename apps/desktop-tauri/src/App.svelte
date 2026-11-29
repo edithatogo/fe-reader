@@ -87,6 +87,15 @@
     statusMessage = `Planned (read-only): ${plan.plan.plan_id} (${plan.plan.write_mode})`;
   }
 
+  async function planWorkflow(kind: string) {
+    if (!docPath.trim()) return;
+    const plan = await invoke<{ plan_id: string; write_mode: string }>(
+      'desktop_plan_workflow_action',
+      { path: docPath, kind }
+    );
+    statusMessage = `Planned ${kind}: ${plan.plan_id} (${plan.write_mode})`;
+  }
+
   $effect(() => {
     void loadCatalog();
   });
@@ -107,6 +116,11 @@
     <input aria-label="Search document" bind:value={searchQuery} placeholder="Search..." />
     <button onclick={runSearch}>Search</button>
     <button onclick={planMetadataUpdate}>Plan Metadata</button>
+    <button onclick={() => planWorkflow('annotation')}>Plan Annotation</button>
+    <button onclick={() => planWorkflow('form_fill')}>Plan Form</button>
+    <button onclick={() => planWorkflow('page_organization')}>Plan Pages</button>
+    <button onclick={() => planWorkflow('redaction')}>Plan Redact</button>
+    <button onclick={() => planWorkflow('conversion')}>Plan Convert</button>
   </header>
 
   <section class="workspace">

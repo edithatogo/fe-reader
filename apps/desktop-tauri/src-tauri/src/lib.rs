@@ -2,8 +2,10 @@
 
 use fe_reader_core::WriteMode;
 use fe_reader_desktop_bridge::{
-    DesktopOpenResponse, DesktopSearchResponse, DesktopShellState, SemanticOverlayNode,
+    DesktopOpenResponse, DesktopSearchResponse, DesktopShellState, DesktopWorkflowKind,
+    SemanticOverlayNode,
 };
+use fe_reader_core::PatchPlan;
 use fe_reader_facade::{FacadeMetadataPlanResponse, FacadeOperationSpec};
 use fe_reader_pdf_model::PdfRect;
 use fe_reader_render::RenderCancelToken;
@@ -121,6 +123,20 @@ fn desktop_plan_metadata_update(
         .map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn desktop_plan_workflow_action(
+    state: State<'_, ManagedShell>,
+    path: String,
+    kind: DesktopWorkflowKind,
+) -> Result<PatchPlan, String> {
+    state
+        .bridge
+        .lock()
+        .map_err(|e| e.to_string())?
+        .plan_workflow_action(path, kind)
+        .map_err(|e| e.to_string())
+}
+
 /// Starts the Tauri v2 desktop shell.
 pub fn run() {
     tauri::Builder::default()
@@ -135,7 +151,8 @@ pub fn run() {
             desktop_render_tile_binary,
             desktop_search_document,
             desktop_semantic_overlay,
-            desktop_plan_metadata_update
+            desktop_plan_metadata_update,
+            desktop_plan_workflow_action
         ])
         .run(tauri::generate_context!())
         .expect("error while running Fe Reader desktop shell");
