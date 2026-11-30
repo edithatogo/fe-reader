@@ -1,0 +1,1 @@
+{"track":"track-CE-frontier-apple-kits-macos,track-CF-ios-ipados-native-parity","phase":"CE5,CF-closeout","task":"track-archive-and-cg-handoff","validation":"conductor_lifecycle_check.py + platform_parity_matrix_check.py + macos_ui_conformance_check.py + swift test 10/10 + iOS shared typecheck + mobile smoke checks"}
