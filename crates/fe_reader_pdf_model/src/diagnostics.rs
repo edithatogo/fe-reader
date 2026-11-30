@@ -426,7 +426,7 @@ fn collect_name_tree_files(
         return;
     };
     if let Ok(names) = dict.get(b"Names").and_then(|o| o.as_array()) {
-        for pair in names.chunks_exact(2) {
+        for pair in names.as_chunks::<2>().0 {
             let name = obj_to_string(&pair[0]).unwrap_or_else(|| "attachment".to_string());
             let spec_id = pair[1].as_reference().ok();
             let spec_dict = resolve_dict(doc, &pair[1]);

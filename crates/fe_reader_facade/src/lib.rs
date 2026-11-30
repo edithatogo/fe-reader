@@ -387,25 +387,18 @@ impl WorkflowFacade {
     }
 
     fn build_mutation_response(
-        operation_id: &'static str,
-        intent_label: &str,
-        plan_summary: &str,
-        source: OperationSource,
-        summary: PdfDocumentSummary,
-        plan_id: String,
+        ctx: MutationReceiptContext<'_>,
         applied: PdfMutationResult,
-        operations: Vec<PatchOperation>,
-        sign_key_bytes: Option<[u8; 32]>,
     ) -> Result<FacadeMutationResponse, FacadeError> {
         let intent = OperationIntent::mutation(
-            source,
-            summary.document_id,
+            ctx.source,
+            ctx.summary.document_id,
             OperationKind::PlanMutation,
-            intent_label,
+            ctx.intent_label,
         )
-        .with_document_fingerprint(summary.fingerprint);
-        let mut plan = PatchPlan::draft(&intent, plan_summary, operations);
-        plan.plan_id = PatchPlanId(plan_id);
+        .with_document_fingerprint(ctx.summary.fingerprint);
+        let mut plan = PatchPlan::draft(&intent, ctx.plan_summary, ctx.operations);
+        plan.plan_id = PatchPlanId(ctx.plan_id);
         plan.write_mode = applied.write_mode;
         let journal = TransactionJournal::planned(&plan)
             .transition(TransactionState::Verified, &applied.summary);
@@ -417,12 +410,13 @@ impl WorkflowFacade {
             applied.fingerprint_after.clone(),
             &applied.summary,
         );
-        let signed_envelope = sign_key_bytes
+        let signed_envelope = ctx
+            .sign_key_bytes
             .map(|key| SignedReceiptEnvelope::sign(receipt.clone(), &key, None))
             .transpose()
             .map_err(|e| FacadeError::Failed(e.to_string()))?;
         Ok(FacadeMutationResponse {
-            operation_id,
+            operation_id: ctx.operation_id,
             summary: applied.summary,
             receipt,
             signed_envelope,
@@ -460,19 +454,21 @@ impl WorkflowFacade {
         )
         .map_err(|e| FacadeError::Failed(e.to_string()))?;
         Self::build_mutation_response(
-            if is_redaction {
-                "fe.workflow.redaction_apply"
-            } else {
-                "fe.workflow.mutation_apply"
+            MutationReceiptContext {
+                operation_id: if is_redaction {
+                    "fe.workflow.redaction_apply"
+                } else {
+                    "fe.workflow.mutation_apply"
+                },
+                intent_label: "mutation_apply",
+                plan_summary: "approved unified mutation",
+                source: request.source,
+                summary,
+                plan_id: request.plan_id,
+                operations: vec![PatchOperation::Noop],
+                sign_key_bytes: request.sign_key_bytes,
             },
-            "mutation_apply",
-            "approved unified mutation",
-            request.source,
-            summary,
-            request.plan_id,
             applied,
-            vec![PatchOperation::Noop],
-            request.sign_key_bytes,
         )
     }
 
@@ -499,15 +495,17 @@ impl WorkflowFacade {
         )
         .map_err(|e| FacadeError::Failed(e.to_string()))?;
         Self::build_mutation_response(
-            "fe.workflow.page_ops_apply",
-            "page_ops_apply",
-            "approved page organization",
-            request.source,
-            summary,
-            request.plan_id,
+            MutationReceiptContext {
+                operation_id: "fe.workflow.page_ops_apply",
+                intent_label: "page_ops_apply",
+                plan_summary: "approved page organization",
+                source: request.source,
+                summary,
+                plan_id: request.plan_id,
+                operations: vec![PatchOperation::Noop],
+                sign_key_bytes: request.sign_key_bytes,
+            },
             applied,
-            vec![PatchOperation::Noop],
-            request.sign_key_bytes,
         )
     }
 
@@ -535,15 +533,17 @@ impl WorkflowFacade {
         )
         .map_err(|e| FacadeError::Failed(e.to_string()))?;
         Self::build_mutation_response(
-            "fe.workflow.form_fill_apply",
-            "form_fill_apply",
-            "approved form fill",
-            request.source,
-            summary,
-            request.plan_id,
+            MutationReceiptContext {
+                operation_id: "fe.workflow.form_fill_apply",
+                intent_label: "form_fill_apply",
+                plan_summary: "approved form fill",
+                source: request.source,
+                summary,
+                plan_id: request.plan_id,
+                operations: vec![PatchOperation::Noop],
+                sign_key_bytes: request.sign_key_bytes,
+            },
             applied,
-            vec![PatchOperation::Noop],
-            request.sign_key_bytes,
         )
     }
 
@@ -573,15 +573,17 @@ impl WorkflowFacade {
         )
         .map_err(|e| FacadeError::Failed(e.to_string()))?;
         Self::build_mutation_response(
-            "fe.workflow.annotation_apply",
-            "annotation_apply",
-            "approved annotation addition",
-            request.source,
-            summary,
-            request.plan_id,
+            MutationReceiptContext {
+                operation_id: "fe.workflow.annotation_apply",
+                intent_label: "annotation_apply",
+                plan_summary: "approved annotation addition",
+                source: request.source,
+                summary,
+                plan_id: request.plan_id,
+                operations: vec![PatchOperation::Noop],
+                sign_key_bytes: request.sign_key_bytes,
+            },
             applied,
-            vec![PatchOperation::Noop],
-            request.sign_key_bytes,
         )
     }
 
@@ -609,20 +611,33 @@ impl WorkflowFacade {
         )
         .map_err(|e| FacadeError::Failed(e.to_string()))?;
         Self::build_mutation_response(
-            "fe.workflow.redaction_apply",
-            "redaction_apply",
-            "approved secure redaction",
-            request.source,
-            summary,
-            request.plan_id,
+            MutationReceiptContext {
+                operation_id: "fe.workflow.redaction_apply",
+                intent_label: "redaction_apply",
+                plan_summary: "approved secure redaction",
+                source: request.source,
+                summary,
+                plan_id: request.plan_id,
+                operations: vec![PatchOperation::RedactRegion {
+                    page_index: 0,
+                    region: "sanitizing_rewrite".into(),
+                }],
+                sign_key_bytes: request.sign_key_bytes,
+            },
             applied,
-            vec![PatchOperation::RedactRegion {
-                page_index: 0,
-                region: "sanitizing_rewrite".into(),
-            }],
-            request.sign_key_bytes,
         )
     }
+}
+
+struct MutationReceiptContext<'a> {
+    operation_id: &'static str,
+    intent_label: &'a str,
+    plan_summary: &'a str,
+    source: OperationSource,
+    summary: PdfDocumentSummary,
+    plan_id: String,
+    operations: Vec<PatchOperation>,
+    sign_key_bytes: Option<[u8; 32]>,
 }
 
 /// Unified approved mutation request through the shared workflow facade.

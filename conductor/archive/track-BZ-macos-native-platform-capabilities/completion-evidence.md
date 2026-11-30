@@ -1,0 +1,5 @@
+# Completion Evidence: track-BZ-macos-native-platform-capabilities
+
+- Completion scope: Phases BZ1-BZ5 implemented and verified (`swiftc -parse-as-library` with all 14 macOS frameworks, `cargo clippy -- -D warnings`, `cargo test` across `fe_reader_pdf_model`, `fe_reader_facade`, `fe_reader_prepress`, `fe_reader_workflows`, `fe_reader_cli`, `fe_reader_c_abi`, `conductor_lifecycle_check.py`, `pdf_parity_registry_check.py`, `pdf_baseline_parity_check.py`, and `cross_platform_qa_smoke.py`).
+- Review evidence: Reviewed via `/conductor-review`; fixed `clippy::chunks_exact_to_as_chunks` in `crates/fe_reader_pdf_model/src/diagnostics.rs` and `clippy::too_many_arguments` in `crates/fe_reader_facade/src/lib.rs` (`MutationReceiptContext`).
+- Deferred external gates: Phase BZ6 multi-target `.xcodeproj` / `.appex` bundle (`SwiftDataMacros`, `XPC`, `QuickLookThumbnailing`, `WidgetKit`) and gated frontier ML/GPU evaluation baselines (`Core AI`, `MLX`, `Evaluations`, `Spatial Preview`) (unchecked plan items are not active implementation tasks).
