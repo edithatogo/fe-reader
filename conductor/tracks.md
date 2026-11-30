@@ -311,3 +311,8 @@ Evaluate an xtask-only maintained YAML parser replacement with typed `BudgetFile
 
 - [x] **Track: Attachments Extraction, AcroForm UI & Standards Preflight**
 *Link: [./archive/track-CC-attachments-forms-standards-macos/](./archive/track-CC-attachments-forms-standards-macos/)*
+
+---
+
+- [ ] **Track: macOS Official Apple APIs & Searchable PDFs**
+*Link: [./tracks/track-CD-apple-official-apis-macos/](./tracks/track-CD-apple-official-apis-macos/)*
