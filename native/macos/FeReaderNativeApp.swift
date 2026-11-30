@@ -484,12 +484,13 @@ final class AppState: ObservableObject {
     @Published var discoveredScanners: [String] = []
     @Published var showLiveTextSheet: Bool = false
     @Published var liveTextPageImage: NSImage?
-    @Published var inspectedLinks: [String] = []
+    @Published var inspectedLinks: [(label: String, url: URL, requiresWarning: Bool)] = []
     @Published var hardwareTokenSummary: String = "Not probed"
     @Published var frontierKitSummary: String = ""
     @Published var enableLocalPeerReview: Bool = false
     private var scannerBrowser: ScannerBrowserCoordinator?
     private var peerListener: NWListener?
+    private var backgroundScheduler: NSBackgroundActivityScheduler?
     @Published var inProcessAbiStatus: String = InProcessAbiBridge.probeSummary()
     @Published var metalDeviceName: String = MTLCreateSystemDefaultDevice()?.name ?? "Unavailable"
     @Published var inkStrokes: [[CGPoint]] = []
@@ -1442,21 +1443,26 @@ final class AppState: ObservableObject {
             statusText = "Open a PDF to inspect external links"
             return
         }
-        var results: [String] = []
+        var results: [(label: String, url: URL, requiresWarning: Bool)] = []
         for annotation in page.annotations {
             if let urlAction = annotation.action as? PDFActionURL, let url = urlAction.url {
                 let raw = url.absoluteString
                 let scheme = url.scheme?.lowercased() ?? ""
                 let host = url.host?.lowercased() ?? ""
+                let isIPv4 = host.split(separator: ".").count == 4 && host.split(separator: ".").allSatisfy { Int($0).map { (0...255).contains($0) } ?? false }
                 let risk: String
-                if scheme == "https" && !host.isEmpty && !host.contains("xn--") {
+                let warn: Bool
+                if scheme == "https" && !host.isEmpty && !host.contains("xn--") && !isIPv4 {
                     risk = "SAFE"
+                    warn = false
                 } else if scheme == "http" {
                     risk = "CAUTION (cleartext HTTP)"
+                    warn = true
                 } else {
                     risk = "WARNING (suspicious scheme/host)"
+                    warn = true
                 }
-                results.append("[\(risk)] \(raw)")
+                results.append((label: "[\(risk)] \(raw)", url: url, requiresWarning: warn))
             }
         }
         inspectedLinks = results
@@ -1465,12 +1471,40 @@ final class AppState: ObservableObject {
             : "Inspected \(results.count) external link(s)"
     }
 
+    func openCheckedExternalLink(_ item: (label: String, url: URL, requiresWarning: Bool)) {
+        if item.requiresWarning {
+            let alert = NSAlert()
+            alert.messageText = "External Link Security Check"
+            alert.informativeText = "This PDF link may be unsafe (\(item.label)). Open in default browser?"
+            alert.alertStyle = .warning
+            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: "Open Anyway")
+            guard alert.runModal() == .alertSecondButtonReturn else {
+                statusText = "Blocked external link: \(item.url.absoluteString)"
+                return
+            }
+        }
+        NSWorkspace.shared.open(item.url)
+        statusText = "Opened external link: \(item.url.absoluteString)"
+    }
+
     func probeHardwareTokens() {
         let watcher = TKTokenWatcher()
         let tokens = watcher.tokenIDs
-        hardwareTokenSummary = tokens.isEmpty
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassIdentity,
+            kSecReturnAttributes as String: true,
+            kSecMatchLimit as String: kSecMatchLimitAll
+        ]
+        var rawResult: CFTypeRef?
+        var hardwareIdentityCount = 0
+        if SecItemCopyMatching(query as CFDictionary, &rawResult) == errSecSuccess,
+           let items = rawResult as? [[String: Any]] {
+            hardwareIdentityCount = items.filter { ($0[kSecAttrTokenID as String] as? String) != nil }.count
+        }
+        hardwareTokenSummary = tokens.isEmpty && hardwareIdentityCount == 0
             ? "0 hardware tokens (PIV/smartcard) connected"
-            : "\(tokens.count) token(s): \(tokens.joined(separator: ", "))"
+            : "\(tokens.count) token(s), \(hardwareIdentityCount) hardware identity(ies)"
         statusText = "CryptoTokenKit: \(hardwareTokenSummary)"
     }
 
@@ -1478,17 +1512,26 @@ final class AppState: ObservableObject {
         let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
         let thermal = ProcessInfo.processInfo.thermalState
         if lowPower || thermal == .serious || thermal == .critical {
-            statusText = "Deferred background OCR/indexing (Low Power: \(lowPower), thermal: \(thermal.rawValue))"
+            statusText = "Deferred background maintenance (Low Power: \(lowPower), thermal: \(thermal.rawValue))"
             return
         }
-        #if canImport(BackgroundTasks)
-        if #available(macOS 13.0, *) {
-            // Track AC power-aware local indexing schedule readiness.
-            statusText = "BackgroundTasks ready (thermal nominal, AC/battery OK)"
-            return
+        backgroundScheduler?.invalidate()
+        let scheduler = NSBackgroundActivityScheduler(identifier: "com.edithatogo.fe-reader.offline-maintenance")
+        scheduler.repeats = false
+        scheduler.qualityOfService = .utility
+        scheduler.schedule { [weak self] completion in
+            let deferred = ProcessInfo.processInfo.isLowPowerModeEnabled
+                || ProcessInfo.processInfo.thermalState == .serious
+                || ProcessInfo.processInfo.thermalState == .critical
+            Task { @MainActor [weak self] in
+                self?.statusText = deferred
+                    ? "NSBackgroundActivityScheduler deferred maintenance"
+                    : "NSBackgroundActivityScheduler ran local maintenance check"
+            }
+            completion(deferred ? .deferred : .finished)
         }
-        #endif
-        statusText = "Background maintenance ready (thermal nominal)"
+        backgroundScheduler = scheduler
+        statusText = "Scheduled NSBackgroundActivityScheduler (utility QoS, thermal nominal)"
     }
 
     func toggleLocalPeerReview(enabled: Bool) {
@@ -2199,10 +2242,12 @@ struct InspectorPanel: View {
                     Button("Bg Budget") { appState.scheduleBackgroundMaintenance() }
                 }
                 if !appState.inspectedLinks.isEmpty {
-                    ForEach(appState.inspectedLinks.prefix(8), id: \.self) { link in
-                        Text(link)
-                            .font(.caption)
-                            .textSelection(.enabled)
+                    ForEach(Array(appState.inspectedLinks.prefix(8).enumerated()), id: \.offset) { _, link in
+                        Button(link.label) {
+                            appState.openCheckedExternalLink(link)
+                        }
+                        .font(.caption)
+                        .buttonStyle(.link)
                     }
                 }
                 Text("Tokens: \(appState.hardwareTokenSummary)")

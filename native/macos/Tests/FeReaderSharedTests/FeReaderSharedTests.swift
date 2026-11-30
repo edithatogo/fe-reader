@@ -58,5 +58,25 @@ final class FeReaderSharedTests: XCTestCase {
         XCTAssertEqual(LinkSafetyInspector.evaluate(urlString: "https://192.168.1.10/login"), .suspiciousHost)
         XCTAssertEqual(LinkSafetyInspector.evaluate(urlString: "https://xn--pple-43d.com"), .suspiciousHost)
         XCTAssertEqual(LinkSafetyInspector.evaluate(urlString: "javascript:alert(1)"), .suspiciousScheme)
+        XCTAssertEqual(LinkSafetyInspector.evaluate(urlString: "file:///etc/passwd"), .suspiciousScheme)
+        XCTAssertEqual(LinkSafetyInspector.evaluate(urlString: "HTTPS://EXAMPLE.COM"), .safeHttps)
+        XCTAssertEqual(LinkSafetyInspector.evaluate(urlString: "https:///nohost"), .suspiciousHost)
+    }
+
+    func testMarkdownHtmlRendererHandlesOrderedListsBlockquotesAndRules() {
+        let md = """
+        > Quoted *emphasis*
+
+        ---
+
+        1. First
+        2. Second
+        """
+        let html = MarkdownHtmlRenderer.renderDocument(markdown: md, title: "Edge")
+        XCTAssertTrue(html.contains("<blockquote><p>Quoted <em>emphasis</em></p></blockquote>"))
+        XCTAssertTrue(html.contains("<hr>"))
+        XCTAssertTrue(html.contains("<ol>"))
+        XCTAssertTrue(html.contains("<li>First</li>"))
+        XCTAssertTrue(html.contains("<li>Second</li>"))
     }
 }

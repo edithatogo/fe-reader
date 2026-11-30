@@ -16,3 +16,11 @@
 
 ## Phase CE3: Frontier AI & Beyond-Frontier Spatial/Graphics (Opt-In, Gated by `Track AH` & `AGENTS.md`)
 - [x] Opt-in `Speech`, `MetalFX`, `SpatialPreview`, and `Network` (`NWListener` Bonjour, replacing deprecated `MultipeerConnectivity` in macOS 27.0) local-network review-packet advertising (`toggleLocalPeerReview` + `probeFrontierCapabilities`); full LLM/3D viewers remain gated behind `Track AH` / `AGENTS.md`.
+
+## Phase CE4: Release Hardening, End-to-End Kit Workflows & Packaging
+- [x] Harden interactive external-link confirmation (`NSAlert` pre-flight gate before `NSWorkspace.shared.open`) using `LinkSafetyInspector` rules.
+- [x] Replace `BackgroundTasks` placeholder with real macOS `NSBackgroundActivityScheduler` utility scheduling (`com.edithatogo.fe-reader.offline-maintenance`) respecting Low Power & thermal state.
+- [x] Extend `CryptoTokenKit` (`TKTokenWatcher`) with `SecItemCopyMatching` hardware identity (`kSecClassIdentity` + `kSecAttrTokenID`) lookup for `KeychainCmsSigner`.
+- [ ] Expand `FeReaderSharedTests` coverage for `MarkdownHtmlRenderer` & `LinkSafetyInspector` edge cases, and add XCUITest coverage for `FeReaderNativeApp.swift`.
+- [ ] End-to-end `ICScannerDevice` capture session (`ImageCaptureCore`) + signed `NWConnection` review-packet transfer (`Network`).
+- [ ] External release gate: bundle `fe-reader` CLI + extensions (`Thumbnail`, `Widget`, `XPCWorker`) into a hardened-runtime, Developer ID-signed, Apple-notarized `.app` / `.dmg`.
