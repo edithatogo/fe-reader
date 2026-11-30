@@ -182,7 +182,8 @@ pub fn inspect_json(path: impl AsRef<Path>) -> Result<String, String> {
 pub fn metadata_json(path: impl AsRef<Path>) -> Result<String, String> {
     let path = path.as_ref();
     let summary = fe_reader_pdf_model::sniff_pdf_path(path).map_err(|err| err.to_string())?;
-    let metadata = fe_reader_metadata::metadata_snapshot_path(path).map_err(|err| err.to_string())?;
+    let metadata =
+        fe_reader_metadata::metadata_snapshot_path(path).map_err(|err| err.to_string())?;
     let intent = OperationIntent::read_only(
         OperationSource::Automation,
         summary.document_id.clone(),
@@ -243,7 +244,8 @@ pub fn lab_inspect_json(path: impl AsRef<Path>) -> Result<String, String> {
 pub fn accessibility_json(path: impl AsRef<Path>) -> Result<String, String> {
     let path = path.as_ref();
     let summary = fe_reader_pdf_model::sniff_pdf_path(path).map_err(|err| err.to_string())?;
-    let mut report = AccessibilityAuditReport::from_pdf_path(path).map_err(|err| err.to_string())?;
+    let mut report =
+        AccessibilityAuditReport::from_pdf_path(path).map_err(|err| err.to_string())?;
     report.surface_id = summary.document_id.to_string();
     let extraction =
         fe_reader_pdf_model::extract_text_spans_path(path).map_err(|err| err.to_string())?;
@@ -276,7 +278,8 @@ pub fn accessibility_json(path: impl AsRef<Path>) -> Result<String, String> {
 pub fn metadata_scrub_plan_json(path: impl AsRef<Path>, profile: &str) -> Result<String, String> {
     let path = path.as_ref();
     let summary = fe_reader_pdf_model::sniff_pdf_path(path).map_err(|err| err.to_string())?;
-    let metadata = fe_reader_metadata::metadata_snapshot_path(path).map_err(|err| err.to_string())?;
+    let metadata =
+        fe_reader_metadata::metadata_snapshot_path(path).map_err(|err| err.to_string())?;
     let scrub_mode = MetadataScrubMode::parse_profile(profile).map_err(|err| err.to_string())?;
     let intent = if matches!(scrub_mode, MetadataScrubMode::ForensicPreserve) {
         OperationIntent::read_only(
@@ -456,11 +459,7 @@ pub unsafe extern "C" fn fe_reader_c_abi_string_free(text: *mut c_char) {
     }
 }
 
-fn run_path_export<F>(
-    path: *const c_char,
-    out_json: *mut *mut c_char,
-    build: F,
-) -> c_int
+fn run_path_export<F>(path: *const c_char, out_json: *mut *mut c_char, build: F) -> c_int
 where
     F: Fn(&Path) -> Result<String, String>,
 {
@@ -477,7 +476,9 @@ fn export_result(out_json: *mut *mut c_char, result: Result<String, String>) -> 
                 "status": "error",
                 "error": error,
             }))
-            .unwrap_or_else(|_| "{\"status\":\"error\",\"error\":\"serialization failure\"}".into());
+            .unwrap_or_else(|_| {
+                "{\"status\":\"error\",\"error\":\"serialization failure\"}".into()
+            });
             let _ = export_json(out_json, payload);
             FE_READER_C_ABI_STATUS_UNSUPPORTED
         }
@@ -599,7 +600,9 @@ mod tests {
         let payload = inspect_json(fixture()).expect("inspect fixture");
         assert!(payload.contains("\"summary\""));
         assert!(payload.contains("\"page_count\""));
-        assert!(payload.contains("\"no_write\"") || payload.contains("\"write_mode\": \"NoWrite\""));
+        assert!(
+            payload.contains("\"no_write\"") || payload.contains("\"write_mode\": \"NoWrite\"")
+        );
     }
 
     #[test]
@@ -617,7 +620,9 @@ mod tests {
         let status = fe_reader_c_abi_inspect_json(path.as_ptr(), &mut out);
         assert_eq!(status, FE_READER_C_ABI_STATUS_OK);
         assert!(!out.is_null());
-        let text = unsafe { CStr::from_ptr(out) }.to_string_lossy().into_owned();
+        let text = unsafe { CStr::from_ptr(out) }
+            .to_string_lossy()
+            .into_owned();
         assert!(text.contains("\"summary\""));
         unsafe { fe_reader_c_abi_string_free(out) };
     }
@@ -628,7 +633,9 @@ mod tests {
         let status = fe_reader_c_abi_metadata_json(std::ptr::null(), &mut out);
         assert_eq!(status, FE_READER_C_ABI_STATUS_UNSUPPORTED);
         assert!(!out.is_null());
-        let text = unsafe { CStr::from_ptr(out) }.to_string_lossy().into_owned();
+        let text = unsafe { CStr::from_ptr(out) }
+            .to_string_lossy()
+            .into_owned();
         assert!(text.contains("\"error\""));
         unsafe { fe_reader_c_abi_string_free(out) };
     }

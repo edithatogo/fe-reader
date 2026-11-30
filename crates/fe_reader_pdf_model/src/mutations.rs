@@ -508,13 +508,13 @@ pub fn apply_annotation_bytes(
         let last_annot = v_annots
             .last()
             .ok_or_else(|| PdfWriteError::VerificationFailed("missing last annotation".into()))?;
-        let annot_id = last_annot
-            .as_reference()
-            .map_err(|_| PdfWriteError::VerificationFailed("last annotation is not a reference".into()))?;
+        let annot_id = last_annot.as_reference().map_err(|_| {
+            PdfWriteError::VerificationFailed("last annotation is not a reference".into())
+        })?;
         let verified_annot = verified.get_dictionary(annot_id).map_err(pdf_err)?;
-        let stored = verified_annot
-            .get(b"FePaperMarkup")
-            .map_err(|_| PdfWriteError::VerificationFailed("missing /FePaperMarkup after save".into()))?;
+        let stored = verified_annot.get(b"FePaperMarkup").map_err(|_| {
+            PdfWriteError::VerificationFailed("missing /FePaperMarkup after save".into())
+        })?;
         let Object::String(bytes, _) = stored else {
             return Err(PdfWriteError::VerificationFailed(
                 "/FePaperMarkup is not a string after save".into(),
@@ -529,7 +529,9 @@ pub fn apply_annotation_bytes(
             .get(b"FePaperMarkupSHA256")
             .map_err(|_| PdfWriteError::VerificationFailed("missing /FePaperMarkupSHA256".into()))?
             .as_str()
-            .map_err(|_| PdfWriteError::VerificationFailed("/FePaperMarkupSHA256 is not a string".into()))?;
+            .map_err(|_| {
+                PdfWriteError::VerificationFailed("/FePaperMarkupSHA256 is not a string".into())
+            })?;
         let stored_digest = std::str::from_utf8(stored_digest).map_err(|_| {
             PdfWriteError::VerificationFailed("/FePaperMarkupSHA256 is not UTF-8".into())
         })?;
