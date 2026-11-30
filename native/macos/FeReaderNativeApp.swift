@@ -1,8 +1,8 @@
-import SwiftUI
 import AppKit
 import CryptoKit
 import Foundation
 import PDFKit
+import SwiftUI
 import UniformTypeIdentifiers
 
 // MARK: - Verification
@@ -38,23 +38,15 @@ private struct VerificationOptions {
             index += 1
         }
 
-        return VerificationOptions(outputPath: outputPath,
-                                   fixturePath: fixturePath,
-                                   enabled: enabled)
+        return VerificationOptions(
+            outputPath: outputPath,
+            fixturePath: fixturePath,
+            enabled: enabled
+        )
     }
 }
 
 private let verificationOptions = VerificationOptions.parse()
-
-// MARK: - Design Tokens
-
-private enum AppColors {
-    static let window = Color(NSColor.windowBackgroundColor)
-    static let sidebar = Color(NSColor.controlBackgroundColor)
-    static let canvas = Color(NSColor.textBackgroundColor)
-    static let panel = Color(NSColor.controlBackgroundColor)
-    static let separator = Color(NSColor.separatorColor)
-}
 
 // MARK: - App Entry Point
 
@@ -64,21 +56,20 @@ struct FeReaderApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     var body: some Scene {
-        WindowGroup {
+        WindowGroup("Fe Reader") {
             ShellView()
                 .environmentObject(appState)
-                .frame(minWidth: 980, minHeight: 640)
+                .frame(minWidth: 1020, minHeight: 680)
                 .onAppear {
                     appState.openVerificationFixtureIfNeeded()
                     scheduleCaptureIfRequested()
                 }
         }
-        .windowResizability(.contentSize)
         .commands {
             CommandGroup(after: .newItem) {
                 Divider()
-                OpenFileButton(appState: appState)
-                    .keyboardShortcut("O", modifiers: .command)
+                Button("Open PDF…") { appState.openDocumentPicker() }
+                    .keyboardShortcut("o", modifiers: .command)
             }
 
             CommandMenu("View") {
@@ -102,50 +93,67 @@ struct FeReaderApp: App {
                     .keyboardShortcut("8", modifiers: .command)
                     .disabled(appState.document.phase != .open)
                 Divider()
-                Toggle("Toggle Inspector", isOn: $appState.showInspector)
+                Toggle("Show Inspector", isOn: $appState.showInspector)
                     .keyboardShortcut("i", modifiers: [.command, .option])
             }
 
             CommandMenu("Document") {
                 Button("Inspect") { appState.inspectDocument() }
-                    .keyboardShortcut("I", modifiers: [.command, .shift])
+                    .keyboardShortcut("i", modifiers: [.command, .shift])
                     .disabled(appState.document.phase != .open)
-                Button("Export Copy...") { appState.exportDocument() }
-                    .keyboardShortcut("E", modifiers: [.command, .shift])
+                Button("Metadata") { appState.inspectMetadata() }
                     .disabled(appState.document.phase != .open)
                 Button("Validate") { appState.validateDocument() }
-                    .keyboardShortcut("V", modifiers: [.command, .shift])
+                    .keyboardShortcut("v", modifiers: [.command, .shift])
+                    .disabled(appState.document.phase != .open)
+                Button("Accessibility Audit") { appState.auditAccessibility() }
                     .disabled(appState.document.phase != .open)
                 Divider()
-                Button("Redact...") { appState.redactDocument() }
-                    .disabled(true)
+                Button("Plan Metadata Scrub (Read-Only)") { appState.planMetadataScrub() }
+                    .disabled(appState.document.phase != .open)
             }
         }
     }
 }
 
-// MARK: - Sidebar Items
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        true
+    }
+}
+
+// MARK: - Models & State
 
 enum SidebarItem: String, CaseIterable, Hashable, Identifiable {
-    case library = "Library"
+    case reader = "Reader"
     case recent = "Recent"
-    case evidence = "Evidence"
+    case contracts = "Safety & CLI"
 
     var id: String { rawValue }
 
-    var iconName: String {
+    var systemImage: String {
         switch self {
-        case .library: return "books.vertical.fill"
-        case .recent: return "clock.fill"
-        case .evidence: return "checkmark.shield.fill"
+        case .reader: return "doc.richtext"
+        case .recent: return "clock"
+        case .contracts: return "checkmark.shield"
         }
     }
 }
 
 enum ReaderFitMode: String {
-    case fitWidth = "Fit width"
-    case actualSize = "Actual size"
-    case custom = "Custom zoom"
+    case fitWidth = "Fit"
+    case manual = "Manual"
+}
+
+struct RecentDocItem: Identifiable, Hashable {
+    let url: URL
+    var id: String { url.path }
+    var name: String { url.lastPathComponent }
 }
 
 final class DocumentState: ObservableObject {
@@ -157,200 +165,83 @@ final class DocumentState: ObservableObject {
     }
 
     @Published var phase: Phase = .empty
-    @Published var documentURL: URL?
-    @Published var documentName = ""
-    @Published var fileSize: Int64 = 0
-    @Published var pageCount: Int?
-    @Published var author: String?
-    @Published var creationDate: Date?
+    @Published var fileURL: URL?
+    @Published var fileName: String = "No Document"
+    @Published var fileSizeBytes: Int64 = 0
+    @Published var pageCount: Int = 0
+    @Published var currentPageIndex: Int = 0
+    @Published var pdfVersion: String = "—"
     @Published var documentHashPrefix: String?
     @Published var pdfDocument: PDFDocument?
-    @Published var pageIndex = 0
-    @Published var zoomScale: CGFloat = 1.0
+    @Published var zoomFactor: CGFloat = 1.0
     @Published var fitMode: ReaderFitMode = .fitWidth
-    @Published var searchQuery = ""
-    @Published var searchHitCount: Int?
-    @Published var highlightedSelections: [PDFSelection] = []
+    @Published var searchResults: [PDFSelection] = []
 
-    var fileSizeFormatted: String {
-        let formatter = ByteCountFormatter()
-        formatter.countStyle = .file
-        return formatter.string(fromByteCount: fileSize)
+    var formattedSize: String {
+        guard fileSizeBytes > 0 else { return "—" }
+        return ByteCountFormatter.string(fromByteCount: fileSizeBytes, countStyle: .file)
     }
-
-    var pageLabel: String {
-        guard phase == .open, let pageCount else { return "No page" }
-        return "Page \(min(pageIndex + 1, pageCount)) of \(pageCount)"
-    }
-}
-
-struct DocumentOpenResult {
-    let fileSize: Int64
-    let pageCount: Int
-    let author: String?
-    let creationDate: Date?
-    let hashPrefix: String
-    let pdfDocument: PDFDocument
-}
-
-enum NativeDocumentAdapter {
-    static func open(url: URL) throws -> DocumentOpenResult {
-        let attrs = try FileManager.default.attributesOfItem(atPath: url.path)
-        let size = (attrs[.size] as? Int64) ?? 0
-        guard let pdf = PDFDocument(url: url) else {
-            throw CocoaError(.fileReadCorruptFile)
-        }
-        let attrsDict = pdf.documentAttributes
-        let author = attrsDict?[PDFDocumentAttribute.authorAttribute] as? String
-        let creationDate = attrsDict?[PDFDocumentAttribute.creationDateAttribute] as? Date
-        return DocumentOpenResult(fileSize: size,
-                                  pageCount: pdf.pageCount,
-                                  author: author,
-                                  creationDate: creationDate,
-                                  hashPrefix: try sha256Prefix(url: url),
-                                  pdfDocument: pdf)
-    }
-
-    private static func sha256Prefix(url: URL) throws -> String {
-        let handle = try FileHandle(forReadingFrom: url)
-        defer { try? handle.close() }
-
-        var hasher = SHA256()
-        while true {
-            let chunk = try handle.read(upToCount: 1024 * 1024) ?? Data()
-            if chunk.isEmpty { break }
-            hasher.update(data: chunk)
-        }
-
-        return hasher.finalize()
-            .prefix(8)
-            .map { String(format: "%02x", $0) }
-            .joined()
-    }
-}
-
-private enum RecentDocumentStore {
-    private static let key = "FeReaderRecentDocumentPaths"
-
-    static func load() -> [URL] {
-        let paths = UserDefaults.standard.stringArray(forKey: key) ?? []
-        return paths.map { URL(fileURLWithPath: $0) }
-    }
-
-    static func save(_ urls: [URL]) {
-        UserDefaults.standard.set(urls.map(\.path), forKey: key)
-    }
-}
-
-struct CliOutcome {
-    let status: String
-    let detail: String
 }
 
 enum NativeCliAdapter {
-    static func resolveCliURL() -> URL? {
-        if let explicit = ProcessInfo.processInfo.environment["FE_READER_CLI_PATH"],
-           FileManager.default.isExecutableFile(atPath: explicit) {
-            return URL(fileURLWithPath: explicit)
-        }
+    static func executableURL() -> URL? {
         if let bundled = Bundle.main.url(forResource: "fe-reader", withExtension: nil),
            FileManager.default.isExecutableFile(atPath: bundled.path) {
             return bundled
         }
-        let candidates = [
-            FileManager.default.currentDirectoryPath + "/target/debug/fe-reader",
-            FileManager.default.currentDirectoryPath + "/target/release/fe-reader"
-        ]
-        return candidates
-            .map { URL(fileURLWithPath: $0) }
-            .first { FileManager.default.isExecutableFile(atPath: $0.path) }
+        let cwd = FileManager.default.currentDirectoryPath
+        for rel in ["target/debug/fe-reader", "target/release/fe-reader"] {
+            let candidate = URL(fileURLWithPath: cwd).appendingPathComponent(rel)
+            if FileManager.default.isExecutableFile(atPath: candidate.path) {
+                return candidate
+            }
+        }
+        return nil
     }
 
-    static func run(arguments: [String]) throws -> CliOutcome {
-        guard let cliURL = resolveCliURL() else {
-            return CliOutcome(status: "CLI unavailable",
-                              detail: "Build with script/build_and_run.sh or set FE_READER_CLI_PATH.")
+    static func run(arguments: [String]) -> (exitCode: Int32, stdout: String, stderr: String) {
+        guard let exe = executableURL() else {
+            return (127, "", "fe-reader CLI binary not found")
         }
-
         let process = Process()
-        let stdout = Pipe()
-        let stderr = Pipe()
-        process.executableURL = cliURL
+        process.executableURL = exe
         process.arguments = arguments
-        process.standardOutput = stdout
-        process.standardError = stderr
-        try process.run()
-        process.waitUntilExit()
-
-        let out = String(data: stdout.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-        let err = String(data: stderr.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-        guard process.terminationStatus == 0 else {
-            let detail = err.isEmpty ? out : err
-            return CliOutcome(status: "CLI failed", detail: sanitize(detail))
+        let outPipe = Pipe()
+        let errPipe = Pipe()
+        process.standardOutput = outPipe
+        process.standardError = errPipe
+        do {
+            try process.run()
+            process.waitUntilExit()
+            let out = String(data: outPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+            let err = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+            return (process.terminationStatus, out, err)
+        } catch {
+            return (1, "", error.localizedDescription)
         }
-        return summarize(output: out, command: arguments.first ?? "command")
-    }
-
-    private static func summarize(output: String, command: String) -> CliOutcome {
-        guard let data = output.data(using: .utf8),
-              let object = try? JSONSerialization.jsonObject(with: data),
-              let json = object as? [String: Any] else {
-            return CliOutcome(status: "\(command) complete", detail: "Read-only command completed.")
-        }
-
-        if let hits = json["hits"] as? [Any] {
-            return CliOutcome(status: "Search complete", detail: "\(hits.count) deterministic CLI hit(s).")
-        }
-        if let report = json["report"] as? [String: Any],
-           let findings = report["findings"] as? [Any] {
-            return CliOutcome(status: "Accessibility complete", detail: "\(findings.count) accessibility finding(s).")
-        }
-        if let summary = json["summary"] as? [String: Any],
-           let parser = summary["parser"] as? [String: Any] {
-            let pageCount = parser["page_count"] ?? "unknown"
-            let encrypted = parser["encrypted"] ?? "unknown"
-            return CliOutcome(status: "\(command) complete",
-                              detail: "Parser pages: \(pageCount); encrypted: \(encrypted).")
-        }
-        if let lab = json["lab"] as? [String: Any] {
-            return CliOutcome(status: "Validation complete",
-                              detail: "Lab keys: \(lab.keys.sorted().joined(separator: ", ")).")
-        }
-        return CliOutcome(status: "\(command) complete", detail: "Read-only JSON evidence received.")
-    }
-
-    private static func sanitize(_ value: String) -> String {
-        let collapsed = value
-            .split(whereSeparator: \.isNewline)
-            .prefix(3)
-            .joined(separator: " ")
-        return collapsed.isEmpty ? "No diagnostic output." : collapsed
     }
 }
 
+@MainActor
 final class AppState: ObservableObject {
+    @Published var selectedSidebar: SidebarItem? = .reader
+    @Published var showInspector: Bool = true
     @Published var document = DocumentState()
-    @Published var selectedSidebarItem: SidebarItem = .library
-    @Published var showInspector = true
-    @Published var recentDocuments: [URL] = RecentDocumentStore.load()
-    @Published var inspectSummary = "Not run"
-    @Published var metadataSummary = "Not run"
-    @Published var searchSummary = "Not run"
-    @Published var accessibilitySummary = "Not run"
-    @Published var validationSummary = "Not run"
-    @Published var mutationSummary = "Mutation pipeline required before redaction."
+    @Published var recents: [RecentDocItem] = []
+    @Published var searchQuery: String = ""
+    @Published var cliTitle: String = "Diagnostics"
+    @Published var cliOutput: String = "Open a PDF to run local CLI inspection, accessibility audit, or plan-only workflows."
+    @Published var statusText: String = "Ready"
+    @Published var cliAvailable: Bool = NativeCliAdapter.executableURL() != nil
+    @Published var isDropTargeted: Bool = false
 
-    private var didOpenVerificationFixture = false
-
-    var cliAvailability: String {
-        NativeCliAdapter.resolveCliURL() == nil ? "CLI adapter unavailable" : "CLI adapter ready"
-    }
+    weak var pdfViewRef: PDFView?
+    private var verificationOpened = false
 
     func openVerificationFixtureIfNeeded() {
-        guard !didOpenVerificationFixture,
-              let fixture = verificationOptions.fixturePath else { return }
-        didOpenVerificationFixture = true
-        openDocument(at: URL(fileURLWithPath: fixture))
+        guard !verificationOpened, let path = verificationOptions.fixturePath else { return }
+        verificationOpened = true
+        openDocument(at: URL(fileURLWithPath: path))
     }
 
     func openDocumentPicker() {
@@ -358,913 +249,620 @@ final class AppState: ObservableObject {
         panel.allowedContentTypes = [.pdf]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
-        panel.title = "Open PDF Document"
-        panel.message = "Select a PDF document to open in Fe Reader"
-        panel.begin { [weak self] response in
-            guard response == .OK, let url = panel.url else { return }
-            self?.openDocument(at: url)
+        if panel.runModal() == .OK, let url = panel.url {
+            openDocument(at: url)
         }
+    }
+
+    func openSampleFixtureIfAvailable() {
+        let cwd = FileManager.default.currentDirectoryPath
+        let candidate = URL(fileURLWithPath: cwd).appendingPathComponent("fixtures/corpus/basic/text-search-fixture.pdf")
+        if FileManager.default.fileExists(atPath: candidate.path) {
+            openDocument(at: candidate)
+        }
+    }
+
+    var sampleFixtureExists: Bool {
+        let cwd = FileManager.default.currentDirectoryPath
+        let candidate = URL(fileURLWithPath: cwd).appendingPathComponent("fixtures/corpus/basic/text-search-fixture.pdf")
+        return FileManager.default.fileExists(atPath: candidate.path)
     }
 
     func openDocument(at url: URL) {
-        let scoped = url.startAccessingSecurityScopedResource()
-
         document.phase = .loading
-        document.documentURL = url
-        document.documentName = url.lastPathComponent
-        clearDocumentEvidence()
+        statusText = "Opening \(url.lastPathComponent)…"
 
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            guard let self else { return }
-            let result = Result { try NativeDocumentAdapter.open(url: url) }
-            DispatchQueue.main.async {
-                if scoped { url.stopAccessingSecurityScopedResource() }
-                switch result {
-                case .success(let opened):
-                    self.document.fileSize = opened.fileSize
-                    self.document.pageCount = opened.pageCount
-                    self.document.author = opened.author
-                    self.document.creationDate = opened.creationDate
-                    self.document.documentHashPrefix = opened.hashPrefix
-                    self.document.pdfDocument = opened.pdfDocument
-                    self.document.pageIndex = 0
-                    self.document.zoomScale = 1.0
-                    self.document.fitMode = .fitWidth
-                    self.document.phase = .open
-                    self.addRecent(url)
-                    self.inspectDocument()
-                case .failure(let error):
-                    self.document.pdfDocument = nil
-                    self.document.phase = .error(error.localizedDescription)
-                }
-            }
+        guard let pdf = PDFDocument(url: url) else {
+            document.phase = .error("Could not open PDF at \(url.lastPathComponent).")
+            statusText = "Failed to open \(url.lastPathComponent)"
+            return
         }
+
+        let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
+        let size = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
+        let hashHex = (try? Data(contentsOf: url)).map { data in
+            SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        }
+
+        document.fileURL = url
+        document.fileName = url.lastPathComponent
+        document.fileSizeBytes = size
+        document.pageCount = pdf.pageCount
+        document.currentPageIndex = 0
+        document.pdfVersion = "\(pdf.majorVersion).\(pdf.minorVersion)"
+        document.documentHashPrefix = hashHex
+        document.pdfDocument = pdf
+        document.searchResults = []
+        document.fitMode = .fitWidth
+        document.phase = .open
+        selectedSidebar = .reader
+        statusText = "\(url.lastPathComponent) • \(pdf.pageCount) page\(pdf.pageCount == 1 ? "" : "s")"
+
+        recents.removeAll { $0.url == url }
+        recents.insert(RecentDocItem(url: url), at: 0)
+        if recents.count > 10 {
+            recents.removeLast(recents.count - 10)
+        }
+
+        inspectDocument()
     }
 
-    func closeDocument() {
-        document = DocumentState()
-        clearDocumentEvidence()
+    func handleDrop(providers: [NSItemProvider]) -> Bool {
+        guard let provider = providers.first(where: { $0.canLoadObject(ofClass: URL.self) }) else {
+            return false
+        }
+        _ = provider.loadObject(ofClass: URL.self) { [weak self] url, _ in
+            guard let url else { return }
+            Task { @MainActor [weak self] in
+                self?.openDocument(at: url)
+            }
+        }
+        return true
     }
 
     func previousPage() {
-        guard document.phase == .open else { return }
-        document.pageIndex = max(0, document.pageIndex - 1)
+        pdfViewRef?.goToPreviousPage(nil)
     }
 
     func nextPage() {
-        guard document.phase == .open else { return }
-        let maxIndex = max((document.pageCount ?? 1) - 1, 0)
-        document.pageIndex = min(maxIndex, document.pageIndex + 1)
+        pdfViewRef?.goToNextPage(nil)
     }
 
     func zoomIn() {
-        guard document.phase == .open else { return }
-        document.fitMode = .custom
-        document.zoomScale = min(document.zoomScale + 0.15, 4.0)
+        guard let view = pdfViewRef else { return }
+        document.fitMode = .manual
+        view.autoScales = false
+        view.scaleFactor = min(view.scaleFactor * 1.25, 4.0)
+        document.zoomFactor = view.scaleFactor
     }
 
     func zoomOut() {
-        guard document.phase == .open else { return }
-        document.fitMode = .custom
-        document.zoomScale = max(document.zoomScale - 0.15, 0.25)
+        guard let view = pdfViewRef else { return }
+        document.fitMode = .manual
+        view.autoScales = false
+        view.scaleFactor = max(view.scaleFactor / 1.25, 0.25)
+        document.zoomFactor = view.scaleFactor
     }
 
     func fitWidth() {
-        guard document.phase == .open else { return }
+        guard let view = pdfViewRef else { return }
         document.fitMode = .fitWidth
+        view.autoScales = true
+        document.zoomFactor = view.scaleFactor
     }
 
     func actualSize() {
-        guard document.phase == .open else { return }
-        document.fitMode = .actualSize
-        document.zoomScale = 1.0
+        guard let view = pdfViewRef else { return }
+        document.fitMode = .manual
+        view.autoScales = false
+        view.scaleFactor = 1.0
+        document.zoomFactor = 1.0
+    }
+
+    func performSearch() {
+        guard let doc = document.pdfDocument else { return }
+        let trimmed = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            document.searchResults = []
+            pdfViewRef?.highlightedSelections = nil
+            return
+        }
+        let matches = doc.findString(trimmed, withOptions: [.caseInsensitive])
+        document.searchResults = matches
+        pdfViewRef?.highlightedSelections = matches
+        if let first = matches.first {
+            pdfViewRef?.go(to: first)
+        }
+        statusText = "\(matches.count) match\(matches.count == 1 ? "" : "es") for “\(trimmed)”"
+    }
+
+    func jump(to selection: PDFSelection) {
+        pdfViewRef?.setCurrentSelection(selection, animate: true)
+        pdfViewRef?.go(to: selection)
     }
 
     func inspectDocument() {
-        guard let path = document.documentURL?.path, document.phase == .open else { return }
-        runCliAction(title: "Inspect", arguments: ["inspect", path, "--json"]) { [weak self] outcome in
-            self?.inspectSummary = outcome.detail
-        }
-        runCliAction(title: "Metadata", arguments: ["metadata", path, "--json"]) { [weak self] outcome in
-            self?.metadataSummary = outcome.detail
-        }
+        runCli(title: "Inspect", args: { path in ["inspect", path, "--json"] })
+    }
+
+    func inspectMetadata() {
+        runCli(title: "Metadata", args: { path in ["metadata", path, "--json"] })
     }
 
     func validateDocument() {
-        guard let path = document.documentURL?.path, document.phase == .open else { return }
-        runCliAction(title: "Validate", arguments: ["lab", "inspect", path, "--json"]) { [weak self] outcome in
-            self?.validationSummary = outcome.detail
-        }
-        runCliAction(title: "Accessibility", arguments: ["accessibility", path, "--json"]) { [weak self] outcome in
-            self?.accessibilitySummary = outcome.detail
-        }
+        runCli(title: "Lab Validate", args: { path in ["lab", "inspect", path, "--json"] })
     }
 
-    func searchDocument() {
-        guard let pdf = document.pdfDocument,
-              let path = document.documentURL?.path,
-              document.phase == .open else { return }
-        let query = document.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else {
-            document.highlightedSelections = []
-            document.searchHitCount = nil
-            searchSummary = "Enter a query to search locally."
-            return
-        }
-
-        let selections = pdf.findString(query, withOptions: [.caseInsensitive])
-        document.highlightedSelections = selections
-        document.searchHitCount = selections.count
-        searchSummary = "\(selections.count) local PDFKit hit(s)."
-        runCliAction(title: "Search", arguments: ["search", path, query, "--json"]) { [weak self] outcome in
-            self?.searchSummary = "\(selections.count) local hit(s); \(outcome.detail)"
-        }
+    func auditAccessibility() {
+        runCli(title: "Accessibility", args: { path in ["accessibility", path, "--json"] })
     }
 
-    func exportDocument() {
-        guard let source = document.documentURL, document.phase == .open else { return }
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.pdf]
-        panel.nameFieldStringValue = document.documentName
-        panel.title = "Export PDF Copy"
-        panel.message = "Create a local copy without mutating the source document."
-        panel.begin { response in
-            guard response == .OK, let destination = panel.url else { return }
-            do {
-                if FileManager.default.fileExists(atPath: destination.path) {
-                    try FileManager.default.removeItem(at: destination)
-                }
-                try FileManager.default.copyItem(at: source, to: destination)
-            } catch {
-                DispatchQueue.main.async {
-                    self.document.phase = .error("Export failed: \(error.localizedDescription)")
-                }
+    func planMetadataScrub() {
+        runCli(title: "Metadata Scrub (Plan-Only)", args: { path in
+            ["metadata-scrub", path, "--profile", "clean-share", "--plan-only", "--json"]
+        })
+    }
+
+    private func runCli(title: String, args: @escaping (String) -> [String]) {
+        guard let path = document.fileURL?.path else { return }
+        cliTitle = title
+        cliOutput = "Running fe-reader \(title.lowercased())…"
+        Task.detached {
+            let result = NativeCliAdapter.run(arguments: args(path))
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.cliOutput = result.exitCode == 0
+                    ? result.stdout
+                    : (result.stderr.isEmpty ? "Exit \(result.exitCode)" : result.stderr)
             }
         }
-    }
-
-    func redactDocument() {
-        mutationSummary = "Redaction remains disabled until OperationIntent -> PatchPlan -> Review/Policy -> Apply -> Verify -> AuditReceipt is wired end to end."
-    }
-
-    private func runCliAction(title: String,
-                              arguments: [String],
-                              update: @escaping (CliOutcome) -> Void) {
-        update(CliOutcome(status: "\(title) running", detail: "Running read-only CLI evidence..."))
-        DispatchQueue.global(qos: .userInitiated).async {
-            let outcome: CliOutcome
-            do {
-                outcome = try NativeCliAdapter.run(arguments: arguments)
-            } catch {
-                outcome = CliOutcome(status: "\(title) failed", detail: error.localizedDescription)
-            }
-            DispatchQueue.main.async {
-                update(outcome)
-            }
-        }
-    }
-
-    private func addRecent(_ url: URL) {
-        recentDocuments.removeAll { $0 == url }
-        recentDocuments.insert(url, at: 0)
-        if recentDocuments.count > 20 {
-            recentDocuments = Array(recentDocuments.prefix(20))
-        }
-        RecentDocumentStore.save(recentDocuments)
-    }
-
-    func openRecent(_ url: URL) {
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            recentDocuments.removeAll { $0 == url }
-            document.phase = .error("The file \"\(url.lastPathComponent)\" could not be found.")
-            return
-        }
-        openDocument(at: url)
-    }
-
-    func clearRecents() {
-        recentDocuments.removeAll()
-        RecentDocumentStore.save(recentDocuments)
-    }
-
-    var statusText: String {
-        switch document.phase {
-        case .empty:
-            return "No document open"
-        case .loading:
-            return "Loading \(document.documentName)"
-        case .open:
-            return "\(document.documentName) - \(document.pageLabel) - \(document.fileSizeFormatted)"
-        case .error:
-            return "Document error"
-        }
-    }
-
-    private func clearDocumentEvidence() {
-        inspectSummary = "Not run"
-        metadataSummary = "Not run"
-        searchSummary = "Not run"
-        accessibilitySummary = "Not run"
-        validationSummary = "Not run"
-        mutationSummary = "Mutation pipeline required before redaction."
     }
 }
 
-// MARK: - Shell Layout
+// MARK: - Native macOS SwiftUI Shell
 
 struct ShellView: View {
     @EnvironmentObject private var appState: AppState
 
     var body: some View {
-        HStack(spacing: 0) {
+        NavigationSplitView {
             SidebarView()
-                .frame(width: 220)
-            Divider()
-            DocumentCanvas()
-                .frame(minWidth: 520)
-            if appState.showInspector {
+                .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 300)
+        } detail: {
+            DetailWorkspaceView()
+        }
+        .inspector(isPresented: $appState.showInspector) {
+            InspectorPanel()
+                .inspectorColumnWidth(min: 260, ideal: 310, max: 400)
+        }
+        .searchable(text: $appState.searchQuery, placement: .toolbar, prompt: "Search in PDF")
+        .onSubmit(of: .search) {
+            appState.performSearch()
+        }
+        .toolbar {
+            ToolbarItemGroup(placement: .navigation) {
+                Button {
+                    appState.openDocumentPicker()
+                } label: {
+                    Label("Open", systemImage: "folder")
+                }
+                .help("Open a local PDF (Cmd+O)")
+            }
+
+            ToolbarItemGroup(placement: .principal) {
+                Button {
+                    appState.previousPage()
+                } label: {
+                    Label("Previous Page", systemImage: "chevron.up")
+                }
+                .disabled(appState.document.phase != .open)
+
+                Button {
+                    appState.nextPage()
+                } label: {
+                    Label("Next Page", systemImage: "chevron.down")
+                }
+                .disabled(appState.document.phase != .open)
+
                 Divider()
-                InspectorPanel()
-                    .frame(width: 300)
+
+                Button {
+                    appState.zoomOut()
+                } label: {
+                    Label("Zoom Out", systemImage: "minus.magnifyingglass")
+                }
+                .disabled(appState.document.phase != .open)
+
+                Button {
+                    appState.fitWidth()
+                } label: {
+                    Label("Fit", systemImage: "arrow.up.left.and.arrow.down.right")
+                }
+                .disabled(appState.document.phase != .open)
+
+                Button {
+                    appState.zoomIn()
+                } label: {
+                    Label("Zoom In", systemImage: "plus.magnifyingglass")
+                }
+                .disabled(appState.document.phase != .open)
             }
-        }
-        .background(AppColors.window)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            StatusBarView()
-        }
-        .toolbar { AppToolbarContent() }
-    }
-}
 
-struct StatusBarView: View {
-    @EnvironmentObject private var appState: AppState
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Label(appState.statusText, systemImage: statusIcon)
-                .lineLimit(1)
-                .truncationMode(.middle)
-            Spacer(minLength: 0)
-            Text("Local-first")
-            Text("Read-only automation")
-            Text(appState.cliAvailability)
-            if let hash = appState.document.documentHashPrefix,
-               appState.document.phase == .open {
-                Text("hash \(hash.prefix(8))")
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button {
+                    appState.showInspector.toggle()
+                } label: {
+                    Label("Inspector", systemImage: "sidebar.right")
+                }
+                .help("Toggle Inspector (Opt+Cmd+I)")
             }
-        }
-        .font(.caption)
-        .foregroundColor(.secondary)
-        .padding(.horizontal, 12)
-        .frame(height: 24)
-        .frame(maxWidth: .infinity)
-        .background(AppColors.panel)
-        .overlay(alignment: .top) {
-            Rectangle()
-                .fill(AppColors.separator)
-                .frame(height: 1)
-        }
-        .accessibilityLabel("Status: \(appState.statusText)")
-    }
-
-    private var statusIcon: String {
-        switch appState.document.phase {
-        case .empty: return "doc"
-        case .loading: return "hourglass"
-        case .open: return "doc.richtext"
-        case .error: return "exclamationmark.triangle"
         }
     }
 }
-
-// MARK: - Sidebar
 
 struct SidebarView: View {
     @EnvironmentObject private var appState: AppState
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Fe Reader")
-                    .font(.headline)
-                    .foregroundColor(.primary)
-                Text("Local PDF workflows")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-            }
-            .padding(.horizontal, 14)
-            .padding(.top, 16)
-
-            VStack(spacing: 4) {
+        List(selection: $appState.selectedSidebar) {
+            Section("Workspace") {
                 ForEach(SidebarItem.allCases) { item in
-                    SidebarRow(item: item,
-                               isSelected: appState.selectedSidebarItem == item) {
-                        appState.selectedSidebarItem = item
-                    }
+                    Label(item.rawValue, systemImage: item.systemImage)
+                        .tag(item)
                 }
             }
-            .padding(.horizontal, 8)
 
-            Divider()
-                .padding(.horizontal, 12)
-
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Recent")
-                    .font(.caption)
-                    .fontWeight(.semibold)
-                    .foregroundColor(.secondary)
-                    .textCase(.uppercase)
-
-                if appState.recentDocuments.isEmpty {
-                    Text("No recent documents")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                } else {
-                    ForEach(appState.recentDocuments.prefix(5), id: \.self) { url in
+            if !appState.recents.isEmpty {
+                Section("Recent") {
+                    ForEach(appState.recents) { item in
                         Button {
-                            appState.openRecent(url)
+                            appState.openDocument(at: item.url)
                         } label: {
-                            Label(url.lastPathComponent, systemImage: "doc")
-                                .lineLimit(1)
-                                .truncationMode(.middle)
+                            Label(item.name, systemImage: "doc.text")
                         }
                         .buttonStyle(.plain)
-                        .foregroundColor(.primary)
-                        .accessibilityLabel("Open recent document \(url.lastPathComponent)")
                     }
                 }
             }
-            .padding(.horizontal, 14)
 
-            Spacer(minLength: 0)
+            if appState.document.phase == .open, let pdfView = appState.pdfViewRef {
+                Section("Thumbnails") {
+                    PDFThumbnailRepresentable(pdfView: pdfView)
+                        .frame(minHeight: 260)
+                }
+            }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(AppColors.sidebar)
-        .accessibilityLabel("Navigation sidebar")
-        .frame(minWidth: 170)
+        .listStyle(.sidebar)
     }
 }
 
-struct SidebarRow: View {
-    let item: SidebarItem
-    let isSelected: Bool
-    let action: () -> Void
+struct DetailWorkspaceView: View {
+    @EnvironmentObject private var appState: AppState
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                Image(systemName: item.iconName)
-                    .frame(width: 18)
-                    .accessibilityHidden(true)
-                Text(item.rawValue)
-                    .font(.subheadline)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
+        Group {
+            switch appState.selectedSidebar ?? .reader {
+            case .reader:
+                ReaderStageView()
+            case .recent:
+                RecentDocumentsView()
+            case .contracts:
+                ContractsSafetyView()
             }
-            .foregroundColor(isSelected ? .white : .primary)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            .background(
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(isSelected ? Color.accentColor : Color.clear)
-            )
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(item.rawValue) sidebar section")
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            StatusFooterView()
+        }
     }
 }
 
-// MARK: - Document Canvas
-
-struct DocumentCanvas: View {
+struct ReaderStageView: View {
     @EnvironmentObject private var appState: AppState
 
     var body: some View {
         Group {
             switch appState.document.phase {
             case .empty:
-                EmptyStateView()
+                ContentUnavailableView {
+                    Label("Open a PDF Document", systemImage: "doc.richtext")
+                } description: {
+                    Text("Drop a local PDF here or choose a file. All inspection runs locally with read-only defaults.")
+                } actions: {
+                    HStack(spacing: 12) {
+                        Button("Open PDF…") {
+                            appState.openDocumentPicker()
+                        }
+                        .buttonStyle(.borderedProminent)
+
+                        if appState.sampleFixtureExists {
+                            Button("Open Sample Fixture") {
+                                appState.openSampleFixtureIfAvailable()
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .loading:
-                LoadingStateView()
+                ProgressView("Loading PDF…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .open:
-                OpenDocumentView()
+                if let pdf = appState.document.pdfDocument {
+                    PDFReaderRepresentable(pdfDocument: pdf, appState: appState)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             case .error(let message):
-                ErrorStateView(message: message)
+                ContentUnavailableView {
+                    Label("Could Not Open PDF", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(message)
+                } actions: {
+                    Button("Choose Another PDF…") {
+                        appState.openDocumentPicker()
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
             }
         }
-        .onDrop(of: [.fileURL],
-                delegate: DocumentDropDelegate(appState: appState))
-        .background(AppColors.canvas)
-        .accessibilityLabel("Document canvas")
-    }
-}
-
-struct EmptyStateView: View {
-    var body: some View {
-        VStack(spacing: 20) {
-            Image(systemName: "doc.viewfinder")
-                .font(.system(size: 56))
-                .foregroundColor(.secondary)
-                .accessibilityHidden(true)
-            Text("Open a PDF Document")
-                .font(.title2)
-                .fontWeight(.semibold)
-            Text("Drop a PDF file here or use File -> Open to begin.")
-                .font(.subheadline)
-                .foregroundColor(.secondary)
-                .multilineTextAlignment(.center)
-            Text("Cmd+O")
-                .font(.caption)
-                .foregroundColor(.secondary)
-                .opacity(0.55)
-        }
-        .padding(40)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(AppColors.canvas)
         .overlay {
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
-                .foregroundColor(.secondary.opacity(0.3))
-                .padding(20)
-        }
-        .accessibilityLabel("Drop zone. Open a PDF document to begin.")
-    }
-}
-
-struct LoadingStateView: View {
-    var body: some View {
-        VStack(spacing: 16) {
-            ProgressView()
-                .scaleEffect(1.2)
-                .accessibilityHidden(true)
-            Text("Loading document...")
-                .font(.subheadline)
-                .foregroundColor(.secondary)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(AppColors.canvas)
-        .accessibilityLabel("Loading document")
-    }
-}
-
-struct OpenDocumentView: View {
-    @EnvironmentObject private var appState: AppState
-
-    var body: some View {
-        VStack(spacing: 0) {
-            ReaderControlsView()
-            ZStack(alignment: .bottomLeading) {
-                PDFReaderRepresentable(document: appState.document)
-                    .background(Color.white)
-                    .overlay {
-                        Rectangle()
-                            .stroke(AppColors.separator, lineWidth: 1)
-                    }
-                Text(appState.document.pageLabel)
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 5)
-                    .background(.regularMaterial)
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
+            if appState.isDropTargeted {
+                RoundedRectangle(cornerRadius: 12)
+                    .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
                     .padding(12)
             }
         }
-        .background(AppColors.canvas)
+        .onDrop(of: [UTType.fileURL], isTargeted: $appState.isDropTargeted) { providers in
+            appState.handleDrop(providers: providers)
+        }
     }
 }
 
-struct ReaderControlsView: View {
+struct RecentDocumentsView: View {
     @EnvironmentObject private var appState: AppState
 
     var body: some View {
-        HStack(spacing: 8) {
-            Button { appState.previousPage() } label: {
-                Label("Previous Page", systemImage: "chevron.up")
-            }
-            .disabled(appState.document.pageIndex == 0)
-            Button { appState.nextPage() } label: {
-                Label("Next Page", systemImage: "chevron.down")
-            }
-            .disabled(appState.document.pageIndex >= max((appState.document.pageCount ?? 1) - 1, 0))
-            Divider().frame(height: 18)
-            Button { appState.zoomOut() } label: {
-                Label("Zoom Out", systemImage: "minus.magnifyingglass")
-            }
-            Button { appState.zoomIn() } label: {
-                Label("Zoom In", systemImage: "plus.magnifyingglass")
-            }
-            Button { appState.fitWidth() } label: {
-                Label("Fit Width", systemImage: "arrow.left.and.right")
-            }
-            Button { appState.actualSize() } label: {
-                Label("Actual Size", systemImage: "1.magnifyingglass")
-            }
-            Divider().frame(height: 18)
-            TextField("Search", text: $appState.document.searchQuery)
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 180)
-                .onSubmit { appState.searchDocument() }
-            Button { appState.searchDocument() } label: {
-                Label("Search", systemImage: "magnifyingglass")
-            }
-            Spacer(minLength: 0)
-            Text(appState.document.fitMode.rawValue)
-                .font(.caption)
-                .foregroundColor(.secondary)
-        }
-        .labelStyle(.iconOnly)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(AppColors.panel)
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(AppColors.separator)
-                .frame(height: 1)
-        }
-    }
-}
-
-struct PDFReaderRepresentable: NSViewRepresentable {
-    @ObservedObject var document: DocumentState
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator(document: document)
-    }
-
-    func makeNSView(context: Context) -> PDFView {
-        let view = PDFView()
-        view.displayMode = .singlePageContinuous
-        view.displayDirection = .vertical
-        view.displaysPageBreaks = true
-        view.backgroundColor = NSColor.textBackgroundColor
-        view.autoScales = true
-        NotificationCenter.default.addObserver(context.coordinator,
-                                               selector: #selector(Coordinator.pageChanged(_:)),
-                                               name: Notification.Name.PDFViewPageChanged,
-                                               object: view)
-        context.coordinator.pdfView = view
-        return view
-    }
-
-    func updateNSView(_ view: PDFView, context: Context) {
-        context.coordinator.document = document
-        if view.document !== document.pdfDocument {
-            view.document = document.pdfDocument
-        }
-        guard let pdf = document.pdfDocument else { return }
-
-        switch document.fitMode {
-        case .fitWidth:
-            view.autoScales = true
-        case .actualSize, .custom:
-            view.autoScales = false
-            if abs(view.scaleFactor - document.zoomScale) > 0.01 {
-                view.scaleFactor = document.zoomScale
-            }
-        }
-
-        if let page = pdf.page(at: document.pageIndex),
-           view.currentPage !== page {
-            view.go(to: page)
-        }
-
-        view.highlightedSelections = document.highlightedSelections
-        if let first = document.highlightedSelections.first {
-            view.setCurrentSelection(first, animate: true)
-            view.go(to: first)
-        }
-    }
-
-    final class Coordinator: NSObject {
-        var document: DocumentState
-        weak var pdfView: PDFView?
-
-        init(document: DocumentState) {
-            self.document = document
-        }
-
-        @objc func pageChanged(_ notification: Notification) {
-            guard let view = pdfView,
-                  let pdf = view.document,
-                  let page = view.currentPage else { return }
-            let index = pdf.index(for: page)
-            DispatchQueue.main.async {
-                if index >= 0, self.document.pageIndex != index {
-                    self.document.pageIndex = index
-                }
-            }
-        }
-    }
-}
-
-struct ErrorStateView: View {
-    let message: String
-    @EnvironmentObject private var appState: AppState
-
-    var body: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 40))
-                .foregroundColor(.orange)
-                .accessibilityHidden(true)
-            Text("Unable to Open Document")
-                .font(.title3)
-                .fontWeight(.semibold)
-            Text(message)
-                .font(.subheadline)
-                .foregroundColor(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 40)
-            HStack(spacing: 16) {
-                Button("Dismiss") { appState.document.phase = .empty }
-                    .keyboardShortcut(.escape)
-                Button("Try Again") {
-                    if let url = appState.document.documentURL {
-                        appState.openDocument(at: url)
+        if appState.recents.isEmpty {
+            ContentUnavailableView(
+                "No Recent Documents",
+                systemImage: "clock",
+                description: Text("Documents you open locally appear here for quick access.")
+            )
+        } else {
+            List(appState.recents) { item in
+                HStack {
+                    Label(item.name, systemImage: "doc.richtext")
+                    Spacer()
+                    Text(item.url.deletingLastPathComponent().path)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    Button("Open") {
+                        appState.openDocument(at: item.url)
                     }
+                    .buttonStyle(.bordered)
                 }
-                .keyboardShortcut(.return)
             }
-            .padding(.top, 8)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(AppColors.canvas)
-        .accessibilityLabel("Error: \(message)")
     }
 }
 
-// MARK: - Inspector Panel
+struct ContractsSafetyView: View {
+    @EnvironmentObject private var appState: AppState
+
+    var body: some View {
+        Form {
+            Section("Execution Guarantees") {
+                LabeledContent("Architecture", value: "Pure Rust core + PDFKit native shell")
+                LabeledContent("Automation Default", value: "Read-only / plan-only")
+                LabeledContent("Mutation Pipeline", value: "Intent -> Plan -> Policy -> Apply -> Verify -> Receipt")
+                LabeledContent("CLI Status", value: appState.cliAvailable ? "Bundled fe-reader ready" : "CLI not found")
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
 
 struct InspectorPanel: View {
     @EnvironmentObject private var appState: AppState
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("Inspector")
-                .font(.headline)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .accessibilityLabel("Inspector panel header")
-            Divider()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    InspectorSection(title: "Document Info") {
-                        InfoRow(label: "Name", value: valueOrDash(appState.document.documentName))
-                        InfoRow(label: "Size", value: appState.document.phase == .open ? appState.document.fileSizeFormatted : "-")
-                        InfoRow(label: "Pages", value: appState.document.pageCount.map(String.init) ?? "-")
-                        InfoRow(label: "Position", value: appState.document.phase == .open ? appState.document.pageLabel : "-")
-                        InfoRow(label: "Hash", value: appState.document.documentHashPrefix ?? "-")
-                        InfoRow(label: "Author", value: appState.document.author ?? "-")
-                        InfoRow(label: "Created", value: formattedDate(appState.document.creationDate))
+        Form {
+            Section("Document") {
+                LabeledContent("Name", value: appState.document.fileName)
+                LabeledContent("Size", value: appState.document.formattedSize)
+                LabeledContent("Pages", value: appState.document.pageCount > 0 ? "\(appState.document.pageCount)" : "—")
+                LabeledContent("PDF Version", value: appState.document.pdfVersion)
+                if let hash = appState.document.documentHashPrefix {
+                    LabeledContent("SHA-256") {
+                        Text(String(hash.prefix(16)) + "…")
+                            .font(.caption.monospaced())
+                            .textSelection(.enabled)
                     }
+                }
+            }
 
-                    InspectorSection(title: "Core Evidence") {
-                        InfoRow(label: "Inspect", value: appState.inspectSummary)
-                        InfoRow(label: "Metadata", value: appState.metadataSummary)
-                        InfoRow(label: "Search", value: appState.searchSummary)
-                        InfoRow(label: "A11y", value: appState.accessibilitySummary)
-                        InfoRow(label: "Validate", value: appState.validationSummary)
-                    }
-
-                    InspectorSection(title: "Actions") {
-                        VStack(spacing: 8) {
-                            ActionButton(title: "Inspect", icon: "magnifyingglass", shortcut: "Shift Cmd I") {
-                                appState.inspectDocument()
-                            }
-                            .disabled(appState.document.phase != .open)
-                            ActionButton(title: "Export Copy...", icon: "square.and.arrow.up", shortcut: "Shift Cmd E") {
-                                appState.exportDocument()
-                            }
-                            .disabled(appState.document.phase != .open)
-                            ActionButton(title: "Validate", icon: "checkmark.shield", shortcut: "Shift Cmd V") {
-                                appState.validateDocument()
-                            }
-                            .disabled(appState.document.phase != .open)
-                            Divider()
-                            ActionButton(title: "Redact plan only", icon: "eye.slash", shortcut: "") {
-                                appState.redactDocument()
-                            }
-                            .disabled(true)
-                            .accessibilityLabel("Redact document unavailable until mutation pipeline is implemented")
-                            Text(appState.mutationSummary)
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
+            if !appState.document.searchResults.isEmpty {
+                Section("Search Matches (\(appState.document.searchResults.count))") {
+                    ForEach(Array(appState.document.searchResults.prefix(25).enumerated()), id: \.offset) { idx, sel in
+                        Button {
+                            appState.jump(to: sel)
+                        } label: {
+                            Text("Match \(idx + 1): \(sel.string ?? "")")
+                                .lineLimit(1)
                         }
+                        .buttonStyle(.plain)
                     }
                 }
-                .padding(16)
             }
-        }
-        .frame(minWidth: 240)
-        .background(AppColors.panel)
-        .accessibilityLabel("Inspector panel")
-    }
 
-    private func valueOrDash(_ value: String) -> String {
-        value.isEmpty ? "-" : value
-    }
-}
-
-private func formattedDate(_ date: Date?) -> String {
-    guard let date else { return "-" }
-    let formatter = DateFormatter()
-    formatter.dateStyle = .medium
-    formatter.timeStyle = .none
-    return formatter.string(from: date)
-}
-
-struct InspectorSection<Content: View>: View {
-    let title: String
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .font(.subheadline)
-                .fontWeight(.semibold)
-                .foregroundColor(.secondary)
-                .accessibilityLabel("\(title) section")
-            content
-        }
-    }
-}
-
-struct InfoRow: View {
-    let label: String
-    let value: String
-
-    var body: some View {
-        HStack(alignment: .top) {
-            Text(label + ":")
-                .font(.caption)
-                .foregroundColor(.secondary)
-                .frame(width: 58, alignment: .trailing)
-            Text(value)
-                .font(.caption)
-                .foregroundColor(.primary)
-                .lineLimit(3)
-                .truncationMode(.tail)
-            Spacer(minLength: 0)
-        }
-        .accessibilityLabel("\(label): \(value)")
-    }
-}
-
-struct ActionButton: View {
-    let title: String
-    let icon: String
-    let shortcut: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                Image(systemName: icon)
-                    .frame(width: 16)
-                    .accessibilityHidden(true)
-                Text(title)
-                    .font(.subheadline)
-                Spacer(minLength: 0)
-                if !shortcut.isEmpty {
-                    Text(shortcut)
-                        .font(.caption2)
-                        .foregroundColor(.secondary)
-                        .opacity(0.65)
+            Section("Actions (Local CLI)") {
+                HStack {
+                    Button("Inspect") { appState.inspectDocument() }
+                    Button("Metadata") { appState.inspectMetadata() }
                 }
+                .disabled(appState.document.phase != .open)
+
+                HStack {
+                    Button("Validate") { appState.validateDocument() }
+                    Button("Accessibility") { appState.auditAccessibility() }
+                }
+                .disabled(appState.document.phase != .open)
+
+                Button("Plan Metadata Scrub (No Write)") {
+                    appState.planMetadataScrub()
+                }
+                .disabled(appState.document.phase != .open)
+            }
+
+            Section(appState.cliTitle) {
+                ScrollView {
+                    Text(appState.cliOutput)
+                        .font(.caption.monospaced())
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(minHeight: 140, maxHeight: 260)
             }
         }
-        .buttonStyle(.borderless)
-        .accessibilityLabel(title)
+        .formStyle(.grouped)
     }
 }
 
-// MARK: - Toolbar
-
-struct AppToolbarContent: ToolbarContent {
+struct StatusFooterView: View {
     @EnvironmentObject private var appState: AppState
 
-    @ToolbarContentBuilder
-    var body: some ToolbarContent {
-        ToolbarItem(placement: .navigation) {
-            Button { appState.openDocumentPicker() } label: {
-                Label("Open", systemImage: "folder")
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(appState.statusText)
+                .lineLimit(1)
+            Spacer()
+            if appState.document.phase == .open {
+                Text("Page \(appState.document.currentPageIndex + 1) of \(max(appState.document.pageCount, 1))")
+                Text("\(Int((appState.document.zoomFactor * 100).rounded()))%")
             }
-            .keyboardShortcut("O", modifiers: .command)
-            .accessibilityLabel("Open document")
+            Text(appState.cliAvailable ? "CLI ready" : "CLI missing")
         }
-
-        ToolbarItemGroup(placement: .primaryAction) {
-            Button { appState.previousPage() } label: {
-                Label("Previous Page", systemImage: "chevron.up")
-            }
-            .disabled(appState.document.phase != .open || appState.document.pageIndex == 0)
-            Button { appState.nextPage() } label: {
-                Label("Next Page", systemImage: "chevron.down")
-            }
-            .disabled(appState.document.phase != .open)
-            Button { appState.showInspector.toggle() } label: {
-                Label("Inspector", systemImage: "sidebar.trailing")
-            }
-            .accessibilityLabel(appState.showInspector ? "Hide inspector panel" : "Show inspector panel")
-        }
-
-        ToolbarTitleMenu {
-            Button("Open...") { appState.openDocumentPicker() }
-                .keyboardShortcut("O", modifiers: .command)
-            Button("Close Document") { appState.closeDocument() }
-                .keyboardShortcut("W", modifiers: .command)
-                .disabled(appState.document.phase == .empty)
-            Divider()
-            Toggle("Show Inspector", isOn: $appState.showInspector)
-                .keyboardShortcut("i", modifiers: [.command, .option])
-        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(.bar)
+        .overlay(alignment: .top) { Divider() }
     }
 }
 
-struct OpenFileButton: View {
+// MARK: - PDFKit Views
+
+struct PDFReaderRepresentable: NSViewRepresentable {
+    let pdfDocument: PDFDocument
     @ObservedObject var appState: AppState
 
-    var body: some View {
-        Button("Open...") { appState.openDocumentPicker() }
-            .accessibilityLabel("Open a PDF document")
-    }
-}
-
-// MARK: - Drop Delegate
-
-struct DocumentDropDelegate: DropDelegate {
-    let appState: AppState
-
-    func validateDrop(info: DropInfo) -> Bool {
-        info.hasItemsConforming(to: [.fileURL])
+    func makeCoordinator() -> Coordinator {
+        Coordinator(appState: appState)
     }
 
-    func performDrop(info: DropInfo) -> Bool {
-        guard let provider = info.itemProviders(for: [.fileURL]).first else {
-            return false
+    func makeNSView(context: Context) -> PDFView {
+        let view = PDFView()
+        view.autoScales = true
+        view.displayMode = .singlePageContinuous
+        view.displaysPageBreaks = true
+        view.backgroundColor = NSColor.textBackgroundColor
+        view.document = pdfDocument
+        NotificationCenter.default.addObserver(
+            context.coordinator,
+            selector: #selector(Coordinator.pageChanged(_:)),
+            name: Notification.Name.PDFViewPageChanged,
+            object: view
+        )
+        DispatchQueue.main.async {
+            appState.pdfViewRef = view
+            appState.document.zoomFactor = view.scaleFactor
         }
-        provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier,
-                          options: nil) { item, error in
-            guard error == nil else { return }
-            let url: URL?
-            if let data = item as? Data {
-                url = URL(dataRepresentation: data, relativeTo: nil)
-            } else if let urlItem = item as? URL {
-                url = urlItem
-            } else {
-                url = nil
-            }
-            guard let resolvedURL = url,
-                  resolvedURL.pathExtension.lowercased() == "pdf" else { return }
-            DispatchQueue.main.async {
-                self.appState.openDocument(at: resolvedURL)
+        return view
+    }
+
+    func updateNSView(_ view: PDFView, context: Context) {
+        if view.document !== pdfDocument {
+            view.document = pdfDocument
+            view.autoScales = true
+        }
+    }
+
+    final class Coordinator: NSObject {
+        let appState: AppState
+
+        init(appState: AppState) {
+            self.appState = appState
+        }
+
+        @objc func pageChanged(_ notification: Notification) {
+            guard let view = notification.object as? PDFView,
+                  let page = view.currentPage,
+                  let doc = view.document else { return }
+            let idx = doc.index(for: page)
+            Task { @MainActor in
+                appState.document.currentPageIndex = idx
+                appState.document.zoomFactor = view.scaleFactor
             }
         }
-        return true
-    }
-
-    func dropUpdated(info: DropInfo) -> DropProposal? {
-        DropProposal(operation: .copy)
     }
 }
 
-// MARK: - Verification Capture
+struct PDFThumbnailRepresentable: NSViewRepresentable {
+    let pdfView: PDFView
 
-private final class AppDelegate: NSObject, NSApplicationDelegate {
-    func applicationDidFinishLaunching(_ notification: Notification) {
-        scheduleCaptureIfRequested()
+    func makeNSView(context: Context) -> PDFThumbnailView {
+        let thumb = PDFThumbnailView()
+        thumb.pdfView = pdfView
+        thumb.thumbnailSize = NSSize(width: 96, height: 128)
+        thumb.backgroundColor = .clear
+        return thumb
+    }
+
+    func updateNSView(_ nsView: PDFThumbnailView, context: Context) {
+        if nsView.pdfView !== pdfView {
+            nsView.pdfView = pdfView
+        }
     }
 }
+
+// MARK: - Preview Verification Capture
 
 private func scheduleCaptureIfRequested() {
     guard verificationOptions.enabled else { return }
-    let delay: DispatchTimeInterval = verificationOptions.fixturePath == nil ? .milliseconds(900) : .milliseconds(2200)
+    let delay: DispatchTimeInterval = verificationOptions.fixturePath == nil ? .milliseconds(1000) : .milliseconds(2000)
     DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+        NSApp.activate(ignoringOtherApps: true)
+        if let win = NSApplication.shared.windows.first {
+            win.makeKeyAndOrderFront(nil)
+            win.displayIfNeeded()
+        }
         captureScreenshot()
     }
 }
 
 private func captureScreenshot() {
-    guard let window = NSApplication.shared.windows.first,
-          let contentView = window.contentView else { return }
-    window.isOpaque = true
-    window.backgroundColor = NSColor.windowBackgroundColor
+    guard let window = NSApplication.shared.windows.first else { return }
+    let url = URL(fileURLWithPath: verificationOptions.outputPath)
+    try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
 
+    let sc = Process()
+    sc.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+    sc.arguments = ["-x", "-o", "-l", "\(window.windowNumber)", url.path]
+    if (try? sc.run()) != nil {
+        sc.waitUntilExit()
+        if sc.terminationStatus == 0, FileManager.default.fileExists(atPath: url.path) {
+            try? FileManager.default.removeItem(atPath: "/tmp/fe-reader-capture-preview")
+            return
+        }
+    }
+
+    guard let contentView = window.contentView else { return }
     let bounds = contentView.bounds
-    guard bounds.width > 0, bounds.height > 0 else { return }
-    guard let rep = contentView.bitmapImageRepForCachingDisplay(in: bounds) else { return }
+    guard bounds.width > 0, bounds.height > 0,
+          let rep = contentView.bitmapImageRepForCachingDisplay(in: bounds) else { return }
     contentView.cacheDisplay(in: bounds, to: rep)
     guard let data = rep.representation(using: .png, properties: [:]) else { return }
-
-    do {
-        let url = URL(fileURLWithPath: verificationOptions.outputPath)
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
-                                                withIntermediateDirectories: true)
-        try data.write(to: url, options: .atomic)
-        try? FileManager.default.removeItem(atPath: "/tmp/fe-reader-capture-preview")
-    } catch {
-        print("[FeReader] verification capture failed: \(error.localizedDescription)")
-    }
+    try? data.write(to: url, options: .atomic)
+    try? FileManager.default.removeItem(atPath: "/tmp/fe-reader-capture-preview")
 }
