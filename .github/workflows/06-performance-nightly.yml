@@ -22,7 +22,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable # ALLOW_VERSION_TAGS_DURING_BOOTSTRAP
       - run: bash scripts/perf_smoke.sh
       - run: bash scripts/toolchain_experiment_smoke.sh
-      - uses: actions/upload-artifact@v7 # ALLOW_VERSION_TAGS_DURING_BOOTSTRAP
+      - uses: actions/upload-artifact@v7.0.2 # ALLOW_VERSION_TAGS_DURING_BOOTSTRAP
         with:
           name: performance-frontier-reports
           path: artifacts/perf/**
