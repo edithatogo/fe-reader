@@ -1,0 +1,6 @@
+Conductor-Track: track-CA-macos-multitarget-bundle-extensions
+Conductor-Phase: CA3
+Conductor-Task: CA3.1
+Review: conductor-review passed
+Validation: swift test --package-path native/macos + xcodebuild -list + conductor_lifecycle_check.py
+CI: pending
