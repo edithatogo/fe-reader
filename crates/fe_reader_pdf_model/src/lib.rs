@@ -18,6 +18,8 @@ mod mutations;
 pub use mutations::*;
 mod optimize;
 pub use optimize::*;
+mod signatures;
+pub use signatures::*;
 mod writer;
 pub use writer::*;
 

@@ -220,6 +220,14 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Inspect digital signatures, ByteRange integrity, and CMS payloads without mutating the PDF.
+    Signatures {
+        /// Path to a PDF file.
+        path: String,
+        /// Emit JSON output.
+        #[arg(long)]
+        json: bool,
+    },
     /// Apply an approved page-organization operation (rotate, delete, or reorder) to a new output file.
     PageOps {
         /// Input PDF path.
@@ -1229,6 +1237,24 @@ fn main() -> Result<()> {
             } else {
                 println!("outlines={}", report.outlines.len());
                 println!("attachments={}", report.attachments.len());
+            }
+        }
+        Command::Signatures { path, json } => {
+            let report = fe_reader_pdf_model::inspect_signatures_path(&path)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                println!("signature_count={}", report.signature_count);
+                println!("all_byte_ranges_intact={}", report.all_byte_ranges_intact);
+                for sig in &report.signatures {
+                    println!(
+                        "sig={} signer={:?} byte_range_valid={} covers_eof={}",
+                        sig.object_id,
+                        sig.signer_name,
+                        sig.byte_range_valid,
+                        sig.byte_range_covers_file_end
+                    );
+                }
             }
         }
         Command::PageOps {

@@ -273,6 +273,35 @@ struct OutlineAndAttachmentsReport: Codable {
     let attachments: [AttachmentItem]
 }
 
+struct PdfSignatureFieldReport: Codable, Identifiable {
+    var id: String { object_id }
+    let object_id: String
+    let signer_name: String?
+    let reason: String?
+    let location: String?
+    let signing_time: String?
+    let filter: String?
+    let sub_filter: String?
+    let byte_range: [UInt64]?
+    let byte_range_valid: Bool
+    let byte_range_covers_file_end: Bool
+    let signed_bytes_sha256: String?
+    let cms_pkcs7_hex: String?
+}
+
+struct PdfSignaturesReport: Codable {
+    let signature_count: Int
+    let all_byte_ranges_intact: Bool
+    let signatures: [PdfSignatureFieldReport]
+    let warnings: [String]
+}
+
+struct VerifiedSignatureDisplay: Identifiable {
+    var id: String { field.object_id }
+    let field: PdfSignatureFieldReport
+    let cmsStatus: String
+}
+
 @MainActor
 final class AppState: ObservableObject {
     @Published var selectedSidebar: SidebarItem? = .reader
@@ -289,6 +318,8 @@ final class AppState: ObservableObject {
     @Published var redactionTerm: String = ""
     @Published var securityReport: SecurityScanReport?
     @Published var outlineReport: OutlineAndAttachmentsReport?
+    @Published var signaturesDisplay: [VerifiedSignatureDisplay] = []
+    @Published var signaturesChecked: Bool = false
     @Published var ocrText: String = ""
     @Published var saveInPlace: Bool = false
     @Published var requireBiometricForHighRisk: Bool = true
@@ -362,6 +393,13 @@ final class AppState: ObservableObject {
         document.searchResults = []
         document.fitMode = .fitWidth
         document.phase = .open
+        securityReport = nil
+        outlineReport = nil
+        signaturesDisplay = []
+        signaturesChecked = false
+        ocrText = ""
+        detectedEntities = []
+        aiSummaryText = ""
         selectedSidebar = .reader
         statusText = "\(url.lastPathComponent) • \(pdf.pageCount) page\(pdf.pageCount == 1 ? "" : "s")"
 
@@ -615,6 +653,31 @@ final class AppState: ObservableObject {
 
     func inspectPrepress() {
         runCli(title: "Prepress", args: { path in ["prepress", path, "--json"] })
+    }
+
+    func inspectSignatures() {
+        guard let url = document.fileURL else { return }
+        let path = url.path
+        cliTitle = "Signatures"
+        cliOutput = "Inspecting digital signatures & CMS trust…"
+        Task.detached {
+            let result = NativeCliAdapter.run(arguments: ["signatures", path, "--json"])
+            let decoded = result.stdout.data(using: .utf8).flatMap {
+                try? JSONDecoder().decode(PdfSignaturesReport.self, from: $0)
+            }
+            let fileData = try? Data(contentsOf: url)
+            let verified: [VerifiedSignatureDisplay] = (decoded?.signatures ?? []).map { sig in
+                let status = MacOSCMSVerifier.verify(field: sig, pdfData: fileData)
+                return VerifiedSignatureDisplay(field: sig, cmsStatus: status)
+            }
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.signaturesDisplay = verified
+                self.signaturesChecked = true
+                self.cliOutput = result.exitCode == 0 ? result.stdout : result.stderr
+                self.statusText = "Signatures: \(verified.count) found"
+            }
+        }
     }
 
     func rotateCurrentPage90() {
@@ -1197,6 +1260,7 @@ struct InspectorPanel: View {
 
                 HStack {
                     Button("Prepress") { appState.inspectPrepress() }
+                    Button("Signatures") { appState.inspectSignatures() }
                     Button("Plan Scrub") { appState.planMetadataScrub() }
                 }
                 .disabled(appState.document.phase != .open)
@@ -1305,6 +1369,32 @@ struct InspectorPanel: View {
                 }
             }
 
+            if appState.signaturesChecked {
+                Section("Digital Signatures (\(appState.signaturesDisplay.count))") {
+                    if appState.signaturesDisplay.isEmpty {
+                        Text("No PDF digital signatures found.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(appState.signaturesDisplay) { item in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(item.field.signer_name ?? "Signature \(item.field.object_id)")
+                                    .font(.caption.bold())
+                                if let reason = item.field.reason {
+                                    Text("Reason: \(reason)")
+                                        .font(.caption2)
+                                }
+                                Text("ByteRange: \(item.field.byte_range_covers_file_end ? "Covers EOF" : (item.field.byte_range_valid ? "Trailing edits detected" : "Invalid"))")
+                                    .font(.caption2)
+                                Text("macOS CMS: \(item.cmsStatus)")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+
             if let outline = appState.outlineReport, (!outline.outlines.isEmpty || !outline.attachments.isEmpty) {
                 Section("Bookmarks & Attachments") {
                     ForEach(outline.outlines) { item in
@@ -1390,7 +1480,85 @@ final class WebKitPdfExporter: NSObject, WKNavigationDelegate {
     }
 }
 
-// MARK: - Keychain, QuickLook & AppIntents
+// MARK: - Keychain, CMS Verification, QuickLook & AppIntents
+
+enum MacOSCMSVerifier {
+    static func verify(field: PdfSignatureFieldReport, pdfData: Data?) -> String {
+        guard let hex = field.cms_pkcs7_hex, let cmsData = decodeHex(hex) else {
+            return "No CMS payload"
+        }
+        var decoder: CMSDecoder?
+        let createStatus = CMSDecoderCreate(&decoder)
+        guard createStatus == errSecSuccess, let decoder else {
+            return "CMSDecoderCreate failed (\(createStatus))"
+        }
+        let updateStatus = cmsData.withUnsafeBytes { buf -> OSStatus in
+            guard let base = buf.baseAddress else { return errSecParam }
+            return CMSDecoderUpdateMessage(decoder, base, buf.count)
+        }
+        guard updateStatus == errSecSuccess else {
+            return "Malformed CMS (\(updateStatus))"
+        }
+        if let br = field.byte_range, br.count == 4, let pdfData, field.byte_range_valid {
+            let end1 = Int(br[0] + br[1])
+            let off2 = Int(br[2])
+            let end2 = Int(br[2] + br[3])
+            if end2 <= pdfData.count {
+                var detached = Data()
+                detached.append(pdfData[Int(br[0])..<end1])
+                detached.append(pdfData[off2..<end2])
+                _ = CMSDecoderSetDetachedContent(decoder, detached as CFData)
+            }
+        }
+        let finStatus = CMSDecoderFinalizeMessage(decoder)
+        guard finStatus == errSecSuccess else {
+            return "CMS finalize failed (\(finStatus))"
+        }
+        var numSigners: Int = 0
+        _ = CMSDecoderGetNumSigners(decoder, &numSigners)
+        guard numSigners > 0 else {
+            return "No CMS signers"
+        }
+        var signerStatus: CMSSignerStatus = .unsigned
+        var trust: SecTrust?
+        var verifyResult: OSStatus = errSecSuccess
+        let policy = SecPolicyCreateBasicX509()
+        let copyStatus = CMSDecoderCopySignerStatus(decoder, 0, policy, false, &signerStatus, &trust, &verifyResult)
+        guard copyStatus == errSecSuccess else {
+            return "Signer status error (\(copyStatus))"
+        }
+        switch signerStatus {
+        case .valid:
+            return "Valid (\(numSigners) signer)"
+        case .needsDetachedContent:
+            return "Needs detached content"
+        case .invalidSignature:
+            return "Invalid signature"
+        case .invalidCert:
+            return "Invalid/untrusted certificate"
+        case .invalidIndex:
+            return "Invalid signer index"
+        case .unsigned:
+            return "Unsigned"
+        @unknown default:
+            return "Unknown status (\(signerStatus.rawValue))"
+        }
+    }
+
+    private static func decodeHex(_ hex: String) -> Data? {
+        let chars = Array(hex.utf8)
+        guard chars.count % 2 == 0 else { return nil }
+        var data = Data(capacity: chars.count / 2)
+        var i = 0
+        while i < chars.count {
+            let pair = String(bytes: [chars[i], chars[i + 1]], encoding: .ascii) ?? ""
+            guard let byte = UInt8(pair, radix: 16) else { return nil }
+            data.append(byte)
+            i += 2
+        }
+        return data
+    }
+}
 
 enum KeychainSigningKeyStore {
     private static let service = "com.edithatogo.fe-reader.receipt-signing"
