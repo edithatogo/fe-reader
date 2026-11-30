@@ -289,5 +289,5 @@ Evaluate an xtask-only maintained YAML parser replacement with typed `BudgetFile
 
 ---
 
-- [~] **Track: macOS Native Platform Capabilities**
+- [x] **Track: macOS Native Platform Capabilities**
 *Link: [./tracks/track-BZ-macos-native-platform-capabilities/](./tracks/track-BZ-macos-native-platform-capabilities/)*

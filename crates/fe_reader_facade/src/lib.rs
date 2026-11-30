@@ -12,7 +12,12 @@ use fe_reader_core::{
     PatchOperation, PatchPlan, PatchPlanId, RiskLevel, TransactionJournal, TransactionState,
     VerificationStatus, WriteMode,
 };
-use fe_reader_pdf_model::{MetadataApplyRequest, PdfDocumentSummary, apply_metadata_update_path};
+use fe_reader_pdf_model::{
+    AnnotationApplyRequest, FormFillApplyRequest, MetadataApplyRequest, PageOrgApplyRequest,
+    PageOrgOperation, PdfDocumentSummary, PdfMutationOperation, PdfMutationResult,
+    PdfUnifiedMutationRequest, RedactionApplyRequest, apply_annotation_path, apply_form_fill_path,
+    apply_metadata_update_path, apply_mutation_path, apply_page_ops_path, apply_redaction_path,
+};
 use fe_reader_security::{PolicyAction, SecurityPolicy, evaluate_policy};
 use fe_reader_storage::SignedReceiptEnvelope;
 use serde::Serialize;
@@ -338,6 +343,428 @@ impl WorkflowFacade {
             .verify()
             .map_err(|e| FacadeError::Failed(e.to_string()))
     }
+
+    fn authorize_mutation(
+        source: &OperationSource,
+        risk: RiskLevel,
+        plan_id: &str,
+        approval_token: &str,
+        input_path: &Path,
+        expected_sha256_hex: &str,
+    ) -> Result<PdfDocumentSummary, FacadeError> {
+        if matches!(
+            source,
+            OperationSource::Mcp
+                | OperationSource::Automation
+                | OperationSource::Plugin
+                | OperationSource::Web
+        ) {
+            return Err(FacadeError::Denied(
+                "external automation surfaces are plan-only".into(),
+            ));
+        }
+        let decision = evaluate_policy(
+            &SecurityPolicy::default(),
+            source.clone(),
+            PolicyAction::ApplyMutation,
+            risk,
+        );
+        if !decision.allowed {
+            return Err(FacadeError::Denied(decision.reason));
+        }
+        if plan_id.trim().is_empty() || approval_token.trim().is_empty() {
+            return Err(FacadeError::Denied(
+                "plan_id and approval_token are required".into(),
+            ));
+        }
+        let summary = Self::inspect(input_path)?;
+        if summary.fingerprint.sha256_hex != expected_sha256_hex {
+            return Err(FacadeError::Denied(
+                "document hash does not match approved plan".into(),
+            ));
+        }
+        Ok(summary)
+    }
+
+    fn build_mutation_response(
+        operation_id: &'static str,
+        intent_label: &str,
+        plan_summary: &str,
+        source: OperationSource,
+        summary: PdfDocumentSummary,
+        plan_id: String,
+        applied: PdfMutationResult,
+        operations: Vec<PatchOperation>,
+        sign_key_bytes: Option<[u8; 32]>,
+    ) -> Result<FacadeMutationResponse, FacadeError> {
+        let intent = OperationIntent::mutation(
+            source,
+            summary.document_id,
+            OperationKind::PlanMutation,
+            intent_label,
+        )
+        .with_document_fingerprint(summary.fingerprint);
+        let mut plan = PatchPlan::draft(&intent, plan_summary, operations);
+        plan.plan_id = PatchPlanId(plan_id);
+        plan.write_mode = applied.write_mode;
+        let journal = TransactionJournal::planned(&plan)
+            .transition(TransactionState::Verified, &applied.summary);
+        let receipt = OperationReceipt::verified(
+            &intent,
+            &plan,
+            &journal,
+            VerificationStatus::Passed,
+            applied.fingerprint_after.clone(),
+            &applied.summary,
+        );
+        let signed_envelope = sign_key_bytes
+            .map(|key| SignedReceiptEnvelope::sign(receipt.clone(), &key, None))
+            .transpose()
+            .map_err(|e| FacadeError::Failed(e.to_string()))?;
+        Ok(FacadeMutationResponse {
+            operation_id,
+            summary: applied.summary,
+            receipt,
+            signed_envelope,
+            preserved_original_prefix: applied.preserved_original_prefix,
+            fingerprint_after: applied.fingerprint_after,
+        })
+    }
+
+    /// Unified policy-gated mutation entrypoint for metadata, pages, forms, annotations, and redaction.
+    pub fn apply_mutation(
+        request: FacadeMutationRequest,
+    ) -> Result<FacadeMutationResponse, FacadeError> {
+        let is_redaction = matches!(request.operation, PdfMutationOperation::RedactTerms { .. });
+        let risk = if is_redaction {
+            RiskLevel::HighRisk
+        } else {
+            RiskLevel::DocumentMutation
+        };
+        let summary = Self::authorize_mutation(
+            &request.source,
+            risk,
+            &request.plan_id,
+            &request.approval_token,
+            &request.input_path,
+            &request.expected_sha256_hex,
+        )?;
+        let applied = apply_mutation_path(
+            &request.input_path,
+            &request.output_path,
+            &PdfUnifiedMutationRequest {
+                expected_fingerprint: summary.fingerprint.clone(),
+                operation: request.operation,
+                write_mode: request.write_mode,
+            },
+        )
+        .map_err(|e| FacadeError::Failed(e.to_string()))?;
+        Self::build_mutation_response(
+            if is_redaction {
+                "fe.workflow.redaction_apply"
+            } else {
+                "fe.workflow.mutation_apply"
+            },
+            "mutation_apply",
+            "approved unified mutation",
+            request.source,
+            summary,
+            request.plan_id,
+            applied,
+            vec![PatchOperation::Noop],
+            request.sign_key_bytes,
+        )
+    }
+
+    /// Applies an approved page-organization operation and returns a verified audit receipt.
+    pub fn apply_page_ops(
+        request: FacadePageOpsApplyRequest,
+    ) -> Result<FacadeMutationResponse, FacadeError> {
+        let summary = Self::authorize_mutation(
+            &request.source,
+            RiskLevel::DocumentMutation,
+            &request.plan_id,
+            &request.approval_token,
+            &request.input_path,
+            &request.expected_sha256_hex,
+        )?;
+        let applied = apply_page_ops_path(
+            &request.input_path,
+            &request.output_path,
+            &PageOrgApplyRequest {
+                expected_fingerprint: summary.fingerprint.clone(),
+                operation: request.operation,
+                write_mode: request.write_mode,
+            },
+        )
+        .map_err(|e| FacadeError::Failed(e.to_string()))?;
+        Self::build_mutation_response(
+            "fe.workflow.page_ops_apply",
+            "page_ops_apply",
+            "approved page organization",
+            request.source,
+            summary,
+            request.plan_id,
+            applied,
+            vec![PatchOperation::Noop],
+            request.sign_key_bytes,
+        )
+    }
+
+    /// Applies an approved AcroForm fill/flatten operation and returns a verified audit receipt.
+    pub fn apply_form_fill(
+        request: FacadeFormFillApplyRequest,
+    ) -> Result<FacadeMutationResponse, FacadeError> {
+        let summary = Self::authorize_mutation(
+            &request.source,
+            RiskLevel::DocumentMutation,
+            &request.plan_id,
+            &request.approval_token,
+            &request.input_path,
+            &request.expected_sha256_hex,
+        )?;
+        let applied = apply_form_fill_path(
+            &request.input_path,
+            &request.output_path,
+            &FormFillApplyRequest {
+                expected_fingerprint: summary.fingerprint.clone(),
+                fields: request.fields,
+                flatten: request.flatten,
+                write_mode: request.write_mode,
+            },
+        )
+        .map_err(|e| FacadeError::Failed(e.to_string()))?;
+        Self::build_mutation_response(
+            "fe.workflow.form_fill_apply",
+            "form_fill_apply",
+            "approved form fill",
+            request.source,
+            summary,
+            request.plan_id,
+            applied,
+            vec![PatchOperation::Noop],
+            request.sign_key_bytes,
+        )
+    }
+
+    /// Applies an approved annotation addition and returns a verified audit receipt.
+    pub fn apply_annotation(
+        request: FacadeAnnotationApplyRequest,
+    ) -> Result<FacadeMutationResponse, FacadeError> {
+        let summary = Self::authorize_mutation(
+            &request.source,
+            RiskLevel::DocumentMutation,
+            &request.plan_id,
+            &request.approval_token,
+            &request.input_path,
+            &request.expected_sha256_hex,
+        )?;
+        let applied = apply_annotation_path(
+            &request.input_path,
+            &request.output_path,
+            &AnnotationApplyRequest {
+                expected_fingerprint: summary.fingerprint.clone(),
+                page_index: request.page_index,
+                subtype: request.subtype,
+                contents: request.contents,
+                rect: request.rect,
+                write_mode: request.write_mode,
+            },
+        )
+        .map_err(|e| FacadeError::Failed(e.to_string()))?;
+        Self::build_mutation_response(
+            "fe.workflow.annotation_apply",
+            "annotation_apply",
+            "approved annotation addition",
+            request.source,
+            summary,
+            request.plan_id,
+            applied,
+            vec![PatchOperation::Noop],
+            request.sign_key_bytes,
+        )
+    }
+
+    /// Applies an approved secure redaction rewrite and returns a verified audit receipt.
+    pub fn apply_secure_redaction(
+        request: FacadeRedactionApplyRequest,
+    ) -> Result<FacadeMutationResponse, FacadeError> {
+        let summary = Self::authorize_mutation(
+            &request.source,
+            RiskLevel::HighRisk,
+            &request.plan_id,
+            &request.approval_token,
+            &request.input_path,
+            &request.expected_sha256_hex,
+        )?;
+        let applied = apply_redaction_path(
+            &request.input_path,
+            &request.output_path,
+            &RedactionApplyRequest {
+                expected_fingerprint: summary.fingerprint.clone(),
+                terms: request.terms,
+                scrub_metadata: request.scrub_metadata,
+                write_mode: request.write_mode,
+            },
+        )
+        .map_err(|e| FacadeError::Failed(e.to_string()))?;
+        Self::build_mutation_response(
+            "fe.workflow.redaction_apply",
+            "redaction_apply",
+            "approved secure redaction",
+            request.source,
+            summary,
+            request.plan_id,
+            applied,
+            vec![PatchOperation::RedactRegion {
+                page_index: 0,
+                region: "sanitizing_rewrite".into(),
+            }],
+            request.sign_key_bytes,
+        )
+    }
+}
+
+/// Unified approved mutation request through the shared workflow facade.
+#[derive(Debug, Clone)]
+pub struct FacadeMutationRequest {
+    /// Originating surface.
+    pub source: OperationSource,
+    /// Input PDF path.
+    pub input_path: PathBuf,
+    /// Output PDF path.
+    pub output_path: PathBuf,
+    /// Document hash the plan was approved against.
+    pub expected_sha256_hex: String,
+    /// Approved plan identifier.
+    pub plan_id: String,
+    /// Explicit approval token.
+    pub approval_token: String,
+    /// Mutation operation to apply.
+    pub operation: PdfMutationOperation,
+    /// Persistence strategy.
+    pub write_mode: WriteMode,
+    /// Optional 32-byte Ed25519 key for signing the receipt envelope.
+    pub sign_key_bytes: Option<[u8; 32]>,
+}
+
+/// Approved page-organization apply request through the shared workflow facade.
+#[derive(Debug, Clone)]
+pub struct FacadePageOpsApplyRequest {
+    /// Originating surface.
+    pub source: OperationSource,
+    /// Input PDF path.
+    pub input_path: PathBuf,
+    /// Output PDF path.
+    pub output_path: PathBuf,
+    /// Document hash the plan was approved against.
+    pub expected_sha256_hex: String,
+    /// Approved plan identifier.
+    pub plan_id: String,
+    /// Explicit approval token.
+    pub approval_token: String,
+    /// Page-organization operation.
+    pub operation: PageOrgOperation,
+    /// Persistence strategy.
+    pub write_mode: WriteMode,
+    /// Optional 32-byte Ed25519 key for signing the receipt envelope.
+    pub sign_key_bytes: Option<[u8; 32]>,
+}
+
+/// Approved AcroForm fill/flatten apply request through the shared workflow facade.
+#[derive(Debug, Clone)]
+pub struct FacadeFormFillApplyRequest {
+    /// Originating surface.
+    pub source: OperationSource,
+    /// Input PDF path.
+    pub input_path: PathBuf,
+    /// Output PDF path.
+    pub output_path: PathBuf,
+    /// Document hash the plan was approved against.
+    pub expected_sha256_hex: String,
+    /// Approved plan identifier.
+    pub plan_id: String,
+    /// Explicit approval token.
+    pub approval_token: String,
+    /// `(field_name, value)` pairs.
+    pub fields: Vec<(String, String)>,
+    /// Flatten AcroForm after filling.
+    pub flatten: bool,
+    /// Persistence strategy.
+    pub write_mode: WriteMode,
+    /// Optional 32-byte Ed25519 key for signing the receipt envelope.
+    pub sign_key_bytes: Option<[u8; 32]>,
+}
+
+/// Approved annotation apply request through the shared workflow facade.
+#[derive(Debug, Clone)]
+pub struct FacadeAnnotationApplyRequest {
+    /// Originating surface.
+    pub source: OperationSource,
+    /// Input PDF path.
+    pub input_path: PathBuf,
+    /// Output PDF path.
+    pub output_path: PathBuf,
+    /// Document hash the plan was approved against.
+    pub expected_sha256_hex: String,
+    /// Approved plan identifier.
+    pub plan_id: String,
+    /// Explicit approval token.
+    pub approval_token: String,
+    /// Zero-based page index.
+    pub page_index: u32,
+    /// Annotation subtype (`Text`, `FreeText`, or `Highlight`).
+    pub subtype: String,
+    /// Annotation contents.
+    pub contents: String,
+    /// Bounding rectangle `[x1, y1, x2, y2]`.
+    pub rect: [f64; 4],
+    /// Persistence strategy.
+    pub write_mode: WriteMode,
+    /// Optional 32-byte Ed25519 key for signing the receipt envelope.
+    pub sign_key_bytes: Option<[u8; 32]>,
+}
+
+/// Approved secure redaction apply request through the shared workflow facade.
+#[derive(Debug, Clone)]
+pub struct FacadeRedactionApplyRequest {
+    /// Originating surface.
+    pub source: OperationSource,
+    /// Input PDF path.
+    pub input_path: PathBuf,
+    /// Output PDF path.
+    pub output_path: PathBuf,
+    /// Document hash the plan was approved against.
+    pub expected_sha256_hex: String,
+    /// Approved plan identifier.
+    pub plan_id: String,
+    /// Explicit approval token.
+    pub approval_token: String,
+    /// Terms to redact.
+    pub terms: Vec<String>,
+    /// Scrub `/Info` and `/Metadata` entries.
+    pub scrub_metadata: bool,
+    /// Persistence strategy (`SanitizingRewrite`).
+    pub write_mode: WriteMode,
+    /// Optional 32-byte Ed25519 key for signing the receipt envelope.
+    pub sign_key_bytes: Option<[u8; 32]>,
+}
+
+/// Verified mutation response emitted by [`WorkflowFacade`].
+#[derive(Debug, Clone, Serialize)]
+pub struct FacadeMutationResponse {
+    /// Stable operation id.
+    pub operation_id: &'static str,
+    /// Human-readable summary of applied changes.
+    pub summary: String,
+    /// Audit receipt.
+    pub receipt: OperationReceipt,
+    /// Optional signed receipt envelope.
+    pub signed_envelope: Option<SignedReceiptEnvelope>,
+    /// True when original prefix was preserved.
+    pub preserved_original_prefix: bool,
+    /// Resulting document fingerprint.
+    pub fingerprint_after: DocumentFingerprint,
 }
 
 #[cfg(test)]

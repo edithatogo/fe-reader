@@ -67,9 +67,12 @@ fi
 mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources" "$PREVIEW_DIR"
 
 if [[ "$SKIP_CLI" -eq 0 ]]; then
-  cargo build -q -p fe_reader_cli
+  cargo build -q -p fe_reader_cli -p fe_reader_c_abi
   cp "$ROOT_DIR/target/debug/fe-reader" "$APP_BUNDLE/Contents/Resources/fe-reader"
   chmod +x "$APP_BUNDLE/Contents/Resources/fe-reader"
+  if [[ -f "$ROOT_DIR/target/debug/libfe_reader_c_abi.dylib" ]]; then
+    cp "$ROOT_DIR/target/debug/libfe_reader_c_abi.dylib" "$APP_BUNDLE/Contents/Resources/libfe_reader_c_abi.dylib"
+  fi
 fi
 
 if pgrep -x "$APP_NAME" >/dev/null 2>&1; then
@@ -94,10 +97,21 @@ fi
 
 swiftc_args=(
   -parse-as-library
+  -framework AppIntents
   -framework AppKit
+  -framework CoreSpotlight
   -framework CryptoKit
   -framework Foundation
+  -framework FoundationModels
+  -framework LocalAuthentication
+  -framework Metal
+  -framework NaturalLanguage
   -framework PDFKit
+  -framework QuickLookUI
+  -framework Security
+  -framework Translation
+  -framework Vision
+  -framework WebKit
   -o "$EXECUTABLE_PATH"
   "$SOURCE_FILE"
 )

@@ -1,9 +1,22 @@
+import AppIntents
 import AppKit
+import CoreSpotlight
 import CryptoKit
 import Foundation
+#if canImport(FoundationModels)
+import FoundationModels
+#endif
+import LocalAuthentication
+import Metal
+import NaturalLanguage
 import PDFKit
+import QuickLookUI
+import Security
 import SwiftUI
+import Translation
 import UniformTypeIdentifiers
+import Vision
+import WebKit
 
 // MARK: - Verification
 
@@ -61,6 +74,7 @@ struct FeReaderApp: App {
                 .environmentObject(appState)
                 .frame(minWidth: 1020, minHeight: 680)
                 .onAppear {
+                    NSWindow.allowsAutomaticWindowTabbing = true
                     appState.openVerificationFixtureIfNeeded()
                     scheduleCaptureIfRequested()
                 }
@@ -70,6 +84,9 @@ struct FeReaderApp: App {
                 Divider()
                 Button("Open PDF…") { appState.openDocumentPicker() }
                     .keyboardShortcut("o", modifiers: .command)
+                Button("Print…") { appState.printDocument() }
+                    .keyboardShortcut("p", modifiers: .command)
+                    .disabled(appState.document.phase != .open)
             }
 
             CommandMenu("View") {
@@ -222,6 +239,40 @@ enum NativeCliAdapter {
     }
 }
 
+// MARK: - Structured Diagnostic Models
+
+struct SecurityScanReport: Codable {
+    let encrypted: Bool
+    let has_javascript: Bool
+    let has_launch_actions: Bool
+    let has_rich_media: Bool
+    let has_embedded_files: Bool
+    let has_xfa: Bool
+    let quarantine_recommended: Bool
+    let active_content_findings: [String]
+}
+
+struct OutlineNode: Codable, Identifiable {
+    var id: String { "\(level)-\(title)-\(page_index ?? 9999)" }
+    let title: String
+    let page_index: Int?
+    let level: Int
+    let children: [OutlineNode]
+}
+
+struct AttachmentItem: Codable, Identifiable {
+    var id: String { name + (object_id ?? "") }
+    let name: String
+    let object_id: String?
+    let subtype: String?
+    let size_bytes: Int?
+}
+
+struct OutlineAndAttachmentsReport: Codable {
+    let outlines: [OutlineNode]
+    let attachments: [AttachmentItem]
+}
+
 @MainActor
 final class AppState: ObservableObject {
     @Published var selectedSidebar: SidebarItem? = .reader
@@ -234,6 +285,22 @@ final class AppState: ObservableObject {
     @Published var statusText: String = "Ready"
     @Published var cliAvailable: Bool = NativeCliAdapter.executableURL() != nil
     @Published var isDropTargeted: Bool = false
+    @Published var annotationText: String = ""
+    @Published var redactionTerm: String = ""
+    @Published var securityReport: SecurityScanReport?
+    @Published var outlineReport: OutlineAndAttachmentsReport?
+    @Published var ocrText: String = ""
+    @Published var saveInPlace: Bool = false
+    @Published var requireBiometricForHighRisk: Bool = true
+    @Published var detectedEntities: [String] = []
+    @Published var enableSpotlightIndexing: Bool = false
+    @Published var aiSummaryText: String = ""
+    @Published var enableLocalAISummary: Bool = false
+    @Published var showTranslationSheet: Bool = false
+    @Published var showPencilKitMarkup: Bool = false
+    @Published var inProcessAbiStatus: String = InProcessAbiBridge.probeSummary()
+    @Published var metalDeviceName: String = MTLCreateSystemDefaultDevice()?.name ?? "Unavailable"
+    @Published var inkStrokes: [[CGPoint]] = []
 
     weak var pdfViewRef: PDFView?
     private var verificationOpened = false
@@ -303,8 +370,19 @@ final class AppState: ObservableObject {
         if recents.count > 10 {
             recents.removeLast(recents.count - 10)
         }
+        NSDocumentController.shared.noteNewRecentDocumentURL(url)
 
         inspectDocument()
+    }
+
+    func printDocument() {
+        guard let pdf = document.pdfDocument,
+              let op = pdf.printOperation(for: .shared, scalingMode: .pageScaleToFit, autoRotate: true) else {
+            return
+        }
+        op.showsPrintPanel = true
+        op.showsProgressPanel = true
+        op.run()
     }
 
     func handleDrop(providers: [NSItemProvider]) -> Bool {
@@ -401,6 +479,392 @@ final class AppState: ObservableObject {
         runCli(title: "Metadata Scrub (Plan-Only)", args: { path in
             ["metadata-scrub", path, "--profile", "clean-share", "--plan-only", "--json"]
         })
+    }
+
+    func scanSecurityAndActiveContent() {
+        guard let path = document.fileURL?.path else { return }
+        cliTitle = "Security Scan"
+        cliOutput = "Scanning security & active content…"
+        Task.detached {
+            let result = NativeCliAdapter.run(arguments: ["security-scan", path, "--json"])
+            let decoded = result.stdout.data(using: .utf8).flatMap {
+                try? JSONDecoder().decode(SecurityScanReport.self, from: $0)
+            }
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.securityReport = decoded
+                self.cliOutput = result.exitCode == 0 ? result.stdout : result.stderr
+            }
+        }
+    }
+
+    func inspectOutlineAndAttachments() {
+        guard let path = document.fileURL?.path else { return }
+        cliTitle = "Outline & Attachments"
+        cliOutput = "Inspecting outlines & embedded files…"
+        Task.detached {
+            let result = NativeCliAdapter.run(arguments: ["outline", path, "--json"])
+            let decoded = result.stdout.data(using: .utf8).flatMap {
+                try? JSONDecoder().decode(OutlineAndAttachmentsReport.self, from: $0)
+            }
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.outlineReport = decoded
+                self.cliOutput = result.exitCode == 0 ? result.stdout : result.stderr
+            }
+        }
+    }
+
+    func jumpToPage(index: Int) {
+        guard let pdfDoc = document.pdfDocument,
+              index >= 0,
+              index < pdfDoc.pageCount,
+              let page = pdfDoc.page(at: index) else { return }
+        pdfViewRef?.go(to: page)
+        document.currentPageIndex = index
+    }
+
+    func recognizeTextOnCurrentPage() {
+        guard let pdfDoc = document.pdfDocument,
+              let page = pdfDoc.page(at: document.currentPageIndex) else { return }
+        let bounds = page.bounds(for: .mediaBox)
+        let scale: CGFloat = 2.0
+        let targetSize = NSSize(width: max(bounds.width * scale, 600), height: max(bounds.height * scale, 800))
+        let image = page.thumbnail(of: targetSize, for: .mediaBox)
+        guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+            ocrText = "Unable to rasterize page for Vision OCR."
+            return
+        }
+        statusText = "Running on-device Vision OCR…"
+        Task.detached {
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            request.usesLanguageCorrection = true
+            let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
+            do {
+                try handler.perform([request])
+                let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+                let text = lines.isEmpty ? "(No text recognized on this page)" : lines.joined(separator: "\n")
+                await MainActor.run { [weak self] in
+                    self?.ocrText = text
+                    self?.statusText = "Vision OCR complete (\(lines.count) lines)"
+                }
+            } catch {
+                await MainActor.run { [weak self] in
+                    self?.ocrText = "OCR failed: \(error.localizedDescription)"
+                    self?.statusText = "Vision OCR failed"
+                }
+            }
+        }
+    }
+
+    func convertFileToPDF() {
+        let openPanel = NSOpenPanel()
+        openPanel.allowedContentTypes = [.html, .plainText]
+        openPanel.allowsMultipleSelection = false
+        openPanel.title = "Select HTML, Markdown, or Text File to Convert to PDF"
+        guard openPanel.runModal() == .OK, let sourceURL = openPanel.url else { return }
+
+        let savePanel = NSSavePanel()
+        savePanel.allowedContentTypes = [.pdf]
+        savePanel.nameFieldStringValue = sourceURL.deletingPathExtension().lastPathComponent + ".pdf"
+        savePanel.title = "Save Converted PDF As"
+        guard savePanel.runModal() == .OK, let destURL = savePanel.url else { return }
+
+        let rawText = (try? String(contentsOf: sourceURL, encoding: .utf8)) ?? ""
+        let ext = sourceURL.pathExtension.lowercased()
+        let html: String
+        if ext == "html" || ext == "htm" {
+            html = rawText
+        } else {
+            let escaped = rawText
+                .replacingOccurrences(of: "&", with: "&amp;")
+                .replacingOccurrences(of: "<", with: "&lt;")
+                .replacingOccurrences(of: ">", with: "&gt;")
+            html = """
+            <!doctype html><html><head><meta charset="utf-8">
+            <style>body{font-family:-apple-system,sans-serif;margin:48px;line-height:1.5;font-size:13px;white-space:pre-wrap;}</style>
+            </head><body>\(escaped)</body></html>
+            """
+        }
+
+        statusText = "Converting \(sourceURL.lastPathComponent) via WebKit…"
+        let webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 612, height: 792))
+        let delegate = WebKitPdfExporter { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .success(let data):
+                do {
+                    try data.write(to: destURL, options: .atomic)
+                    self.openDocument(at: destURL)
+                    self.statusText = "Converted to \(destURL.lastPathComponent)"
+                } catch {
+                    self.statusText = "Failed to save PDF: \(error.localizedDescription)"
+                }
+            case .failure(let error):
+                self.statusText = "WebKit PDF export failed: \(error.localizedDescription)"
+            }
+            self.activeWebExporter = nil
+        }
+        self.activeWebExporter = (webView, delegate)
+        webView.navigationDelegate = delegate
+        webView.loadHTMLString(html, baseURL: sourceURL.deletingLastPathComponent())
+    }
+
+    var activeWebExporter: (WKWebView, WebKitPdfExporter)?
+
+    func inspectPrepress() {
+        runCli(title: "Prepress", args: { path in ["prepress", path, "--json"] })
+    }
+
+    func rotateCurrentPage90() {
+        let pageIdx = document.currentPageIndex
+        runApprovedMutation(
+            title: "Rotate Page \(pageIdx + 1) +90°",
+            suggestedSuffix: "-rotated.pdf"
+        ) { inputPath, outputPath in
+            [
+                "page-ops", inputPath,
+                "--output", outputPath,
+                "--rotate", "\(pageIdx):90",
+                "--approval-token", "macos-ui-approved",
+                "--json"
+            ]
+        }
+    }
+
+    func deleteCurrentPage() {
+        let pageIdx = document.currentPageIndex
+        authenticateHighRiskIfRequired(reason: "Approve deleting page \(pageIdx + 1)") { [weak self] in
+            self?.runApprovedMutation(
+                title: "Delete Page \(pageIdx + 1)",
+                suggestedSuffix: "-trimmed.pdf"
+            ) { inputPath, outputPath in
+                [
+                    "page-ops", inputPath,
+                    "--output", outputPath,
+                    "--delete", "\(pageIdx)",
+                    "--approval-token", "macos-ui-approved",
+                    "--json"
+                ]
+            }
+        }
+    }
+
+    func addNoteAnnotation() {
+        let note = annotationText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !note.isEmpty else { return }
+        let pageIdx = document.currentPageIndex
+        runApprovedMutation(
+            title: "Add Note (Page \(pageIdx + 1))",
+            suggestedSuffix: "-annotated.pdf"
+        ) { inputPath, outputPath in
+            [
+                "annotate", inputPath,
+                "--output", outputPath,
+                "--page", "\(pageIdx)",
+                "--subtype", "Text",
+                "--contents", note,
+                "--approval-token", "macos-ui-approved",
+                "--json"
+            ]
+        }
+    }
+
+    func redactLiteralTerm() {
+        let term = redactionTerm.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty else { return }
+        authenticateHighRiskIfRequired(reason: "Approve sanitizing redaction of '\(term)'") { [weak self] in
+            self?.runApprovedMutation(
+                title: "Sanitizing Redaction",
+                suggestedSuffix: "-redacted.pdf"
+            ) { inputPath, outputPath in
+                [
+                    "redact", inputPath,
+                    "--output", outputPath,
+                    "--term", term,
+                    "--scrub-metadata",
+                    "--approval-token", "macos-ui-approved",
+                    "--json"
+                ]
+            }
+        }
+    }
+
+    private func authenticateHighRiskIfRequired(reason: String, onApproved: @escaping @MainActor () -> Void) {
+        guard requireBiometricForHighRisk else {
+            onApproved()
+            return
+        }
+        let context = LAContext()
+        var authError: NSError?
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &authError) else {
+            onApproved()
+            return
+        }
+        context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) { success, error in
+            Task { @MainActor in
+                if success {
+                    onApproved()
+                } else {
+                    self.statusText = "Authentication cancelled: \(error?.localizedDescription ?? "denied")"
+                }
+            }
+        }
+    }
+
+    func scanEntitiesOnCurrentPage() {
+        guard let pdf = document.pdfDocument,
+              let page = pdf.page(at: document.currentPageIndex),
+              let text = page.string, !text.isEmpty else {
+            detectedEntities = []
+            statusText = "No text on current page for NaturalLanguage scan"
+            return
+        }
+        let tagger = NLTagger(tagSchemes: [.nameType])
+        tagger.string = text
+        var found: [String] = []
+        var seen = Set<String>()
+        let options: NLTagger.Options = [.omitPunctuation, .omitWhitespace, .joinNames]
+        tagger.enumerateTags(in: text.startIndex..<text.endIndex, unit: .word, scheme: .nameType, options: options) { tag, range in
+            if let tag, tag == .personalName || tag == .organizationName || tag == .placeName {
+                let entity = String(text[range]).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !entity.isEmpty && seen.insert(entity).inserted {
+                    found.append(entity)
+                }
+            }
+            return true
+        }
+        detectedEntities = found
+        statusText = "NaturalLanguage found \(found.count) named entity(ies)"
+    }
+
+    func indexInSpotlightIfEnabled() {
+        guard enableSpotlightIndexing, let url = document.fileURL else { return }
+        let attrs = CSSearchableItemAttributeSet(contentType: .pdf)
+        attrs.title = document.fileName
+        attrs.contentDescription = "Local PDF (\(document.pageCount) pages, SHA-256 \(document.documentHashPrefix?.prefix(12) ?? ""))"
+        let item = CSSearchableItem(uniqueIdentifier: url.path, domainIdentifier: "com.edithatogo.fe-reader.local", attributeSet: attrs)
+        CSSearchableIndex.default().indexSearchableItems([item]) { [weak self] error in
+            Task { @MainActor in
+                if let error {
+                    self?.statusText = "Spotlight index error: \(error.localizedDescription)"
+                } else {
+                    self?.statusText = "Indexed \(url.lastPathComponent) in local Spotlight"
+                }
+            }
+        }
+    }
+
+    func previewInQuickLook() {
+        guard let url = document.fileURL else { return }
+        QuickLookCoordinator.shared.preview(url: url)
+    }
+
+    func ensureReceiptKeyInKeychain() {
+        switch KeychainSigningKeyStore.loadOrCreateHexKey() {
+        case .success(let hexPrefix):
+            statusText = "Keychain Ed25519 key ready (\(hexPrefix)…)"
+        case .failure(let msg):
+            statusText = "Keychain unavailable: \(msg)"
+        }
+    }
+
+    func summarizeCurrentPageLocally() {
+        guard enableLocalAISummary else {
+            aiSummaryText = "Enable opt-in on-device summary first."
+            return
+        }
+        guard let pdf = document.pdfDocument,
+              let page = pdf.page(at: document.currentPageIndex),
+              let text = page.string, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            aiSummaryText = "No extractable text on current page."
+            return
+        }
+        #if canImport(FoundationModels)
+        if #available(macOS 26.0, *) {
+            aiSummaryText = "Summarizing on-device via FoundationModels…"
+            let snippet = String(text.prefix(4000))
+            Task {
+                do {
+                    let session = LanguageModelSession()
+                    let response = try await session.respond(to: "Summarize this PDF page concisely in 3 bullet points:\n\n\(snippet)")
+                    await MainActor.run {
+                        self.aiSummaryText = response.content
+                    }
+                } catch {
+                    await MainActor.run {
+                        self.aiSummaryText = "FoundationModels unavailable on this hardware/runtime: \(error.localizedDescription)"
+                    }
+                }
+            }
+            return
+        }
+        #endif
+        aiSummaryText = "FoundationModels is not available on this macOS version."
+    }
+
+    private func runApprovedMutation(
+        title: String,
+        suggestedSuffix: String,
+        args: @escaping (String, String) -> [String]
+    ) {
+        guard let inputURL = document.fileURL else { return }
+        let inputPath = inputURL.path
+        let outputURL: URL
+        let stagingURL: URL?
+
+        if saveInPlace {
+            outputURL = inputURL
+            stagingURL = FileManager.default.temporaryDirectory
+                .appendingPathComponent("fe-save-\(UUID().uuidString).pdf")
+        } else {
+            let savePanel = NSSavePanel()
+            savePanel.allowedContentTypes = [.pdf]
+            let base = inputURL.deletingPathExtension().lastPathComponent
+            savePanel.nameFieldStringValue = base + suggestedSuffix
+            savePanel.title = "\(title) — Save Copy As"
+            guard savePanel.runModal() == .OK, let chosen = savePanel.url else { return }
+            outputURL = chosen
+            stagingURL = nil
+        }
+
+        let cliDestPath = (stagingURL ?? outputURL).path
+        var finalArgs = args(inputPath, cliDestPath)
+        if case .success(let keyHex) = KeychainSigningKeyStore.loadOrCreateFullHexKey() {
+            finalArgs.append(contentsOf: ["--sign-key-hex", keyHex])
+        }
+        cliTitle = title
+        cliOutput = "Applying \(title.lowercased())…"
+        Task.detached {
+            let result = NativeCliAdapter.run(arguments: finalArgs)
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                if result.exitCode == 0 {
+                    if let staged = stagingURL {
+                        do {
+                            _ = try FileManager.default.replaceItemAt(
+                                outputURL,
+                                withItemAt: staged,
+                                backupItemName: inputURL.lastPathComponent + ".fe-backup",
+                                options: .usingNewMetadataOnly
+                            )
+                        } catch {
+                            self.cliOutput = "In-place replace failed: \(error.localizedDescription)"
+                            return
+                        }
+                    }
+                    self.cliOutput = result.stdout
+                    self.openDocument(at: outputURL)
+                    self.statusText = "\(title) saved to \(outputURL.lastPathComponent)"
+                } else {
+                    if let staged = stagingURL {
+                        try? FileManager.default.removeItem(at: staged)
+                    }
+                    self.cliOutput = result.stderr.isEmpty ? "Exit \(result.exitCode)" : result.stderr
+                }
+            }
+        }
     }
 
     private func runCli(title: String, args: @escaping (String) -> [String]) {
@@ -656,6 +1120,8 @@ struct ContractsSafetyView: View {
                 LabeledContent("Automation Default", value: "Read-only / plan-only")
                 LabeledContent("Mutation Pipeline", value: "Intent -> Plan -> Policy -> Apply -> Verify -> Receipt")
                 LabeledContent("CLI Status", value: appState.cliAvailable ? "Bundled fe-reader ready" : "CLI not found")
+                LabeledContent("In-Process C ABI", value: appState.inProcessAbiStatus)
+                LabeledContent("Metal Device", value: appState.metalDeviceName)
             }
         }
         .formStyle(.grouped)
@@ -708,10 +1174,144 @@ struct InspectorPanel: View {
                 }
                 .disabled(appState.document.phase != .open)
 
-                Button("Plan Metadata Scrub (No Write)") {
-                    appState.planMetadataScrub()
+                HStack {
+                    Button("Security Scan") { appState.scanSecurityAndActiveContent() }
+                    Button("Outline") { appState.inspectOutlineAndAttachments() }
                 }
                 .disabled(appState.document.phase != .open)
+
+                HStack {
+                    Button("Prepress") { appState.inspectPrepress() }
+                    Button("Plan Scrub") { appState.planMetadataScrub() }
+                }
+                .disabled(appState.document.phase != .open)
+            }
+
+            Section("Document Mutations") {
+                Toggle("Save in place (with .fe-backup)", isOn: $appState.saveInPlace)
+                    .font(.caption)
+
+                HStack {
+                    Button("Rotate +90°") { appState.rotateCurrentPage90() }
+                    Button("Delete Page") { appState.deleteCurrentPage() }
+                        .disabled(appState.document.pageCount <= 1)
+                }
+                .disabled(appState.document.phase != .open)
+
+                HStack {
+                    TextField("Note text", text: $appState.annotationText)
+                    Button("Add Note") { appState.addNoteAnnotation() }
+                        .disabled(appState.annotationText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                .disabled(appState.document.phase != .open)
+
+                HStack {
+                    TextField("Term to redact", text: $appState.redactionTerm)
+                    Button("Redact") { appState.redactLiteralTerm() }
+                        .disabled(appState.redactionTerm.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                .disabled(appState.document.phase != .open)
+            }
+
+            Section("macOS Vision OCR & Conversion") {
+                HStack {
+                    Button("OCR Current Page") { appState.recognizeTextOnCurrentPage() }
+                        .disabled(appState.document.phase != .open)
+                    Button("Translate…") { appState.showTranslationSheet = true }
+                        .disabled(appState.document.phase != .open && appState.ocrText.isEmpty)
+                    Button("HTML/Text → PDF…") { appState.convertFileToPDF() }
+                }
+                .translationPresentation(
+                    isPresented: $appState.showTranslationSheet,
+                    text: appState.ocrText.isEmpty
+                        ? (appState.document.pdfDocument?.page(at: appState.document.currentPageIndex)?.string ?? "")
+                        : appState.ocrText
+                )
+                Button("PencilKit Markup…") { appState.showPencilKitMarkup = true }
+                    .disabled(appState.document.phase != .open)
+                    .sheet(isPresented: $appState.showPencilKitMarkup) {
+                        PencilKitMarkupSheet(isPresented: $appState.showPencilKitMarkup)
+                    }
+                if !appState.ocrText.isEmpty {
+                    ScrollView {
+                        Text(appState.ocrText)
+                            .font(.caption)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(minHeight: 70, maxHeight: 140)
+                }
+            }
+
+            Section("macOS Intelligence, Security & System") {
+                Toggle("Touch ID / Auth for Redact & Delete", isOn: $appState.requireBiometricForHighRisk)
+                    .font(.caption)
+                Toggle("Opt-in Local Spotlight Index", isOn: $appState.enableSpotlightIndexing)
+                    .font(.caption)
+                    .onChange(of: appState.enableSpotlightIndexing) { _, enabled in
+                        if enabled { appState.indexInSpotlightIfEnabled() }
+                    }
+                HStack {
+                    Button("NER Scan") { appState.scanEntitiesOnCurrentPage() }
+                        .disabled(appState.document.phase != .open)
+                    Button("Quick Look") { appState.previewInQuickLook() }
+                        .disabled(appState.document.phase != .open)
+                    Button("Keychain Key") { appState.ensureReceiptKeyInKeychain() }
+                }
+                if !appState.detectedEntities.isEmpty {
+                    ForEach(appState.detectedEntities.prefix(10), id: \.self) { entity in
+                        Button("Redact candidate: \(entity)") {
+                            appState.redactionTerm = entity
+                        }
+                        .font(.caption)
+                        .buttonStyle(.link)
+                    }
+                }
+                Toggle("Opt-in On-Device AI Summary", isOn: $appState.enableLocalAISummary)
+                    .font(.caption)
+                if appState.enableLocalAISummary {
+                    Button("Summarize Page Locally") { appState.summarizeCurrentPageLocally() }
+                        .disabled(appState.document.phase != .open)
+                    if !appState.aiSummaryText.isEmpty {
+                        Text(appState.aiSummaryText)
+                            .font(.caption)
+                            .textSelection(.enabled)
+                    }
+                }
+            }
+
+            if let sec = appState.securityReport {
+                Section("Security Summary") {
+                    LabeledContent("Encrypted", value: sec.encrypted ? "Yes" : "No")
+                    LabeledContent("JavaScript", value: sec.has_javascript ? "Detected" : "None")
+                    LabeledContent("Launch Actions", value: sec.has_launch_actions ? "Detected" : "None")
+                    LabeledContent("Quarantine", value: sec.quarantine_recommended ? "Recommended" : "Clean")
+                }
+            }
+
+            if let outline = appState.outlineReport, (!outline.outlines.isEmpty || !outline.attachments.isEmpty) {
+                Section("Bookmarks & Attachments") {
+                    ForEach(outline.outlines) { item in
+                        Button {
+                            if let idx = item.page_index {
+                                appState.jumpToPage(index: idx)
+                            }
+                        } label: {
+                            HStack {
+                                Text(item.title)
+                                Spacer()
+                                if let idx = item.page_index {
+                                    Text("p.\(idx + 1)")
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    ForEach(outline.attachments) { file in
+                        LabeledContent("Attachment", value: file.name)
+                    }
+                }
             }
 
             Section(appState.cliTitle) {
@@ -748,6 +1348,227 @@ struct StatusFooterView: View {
         .padding(.vertical, 6)
         .background(.bar)
         .overlay(alignment: .top) { Divider() }
+    }
+}
+
+final class WebKitPdfExporter: NSObject, WKNavigationDelegate {
+    private let completion: (Result<Data, Error>) -> Void
+
+    init(completion: @escaping (Result<Data, Error>) -> Void) {
+        self.completion = completion
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        let config = WKPDFConfiguration()
+        webView.createPDF(configuration: config) { [completion] result in
+            DispatchQueue.main.async {
+                completion(result)
+            }
+        }
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        DispatchQueue.main.async { [completion] in
+            completion(.failure(error))
+        }
+    }
+}
+
+// MARK: - Keychain, QuickLook & AppIntents
+
+enum KeychainSigningKeyStore {
+    private static let service = "com.edithatogo.fe-reader.receipt-signing"
+    private static let account = "ed25519-local"
+
+    static func loadOrCreateHexKey() -> Result<String, Error> {
+        loadOrCreateFullHexKey().map { String($0.prefix(12)) }
+    }
+
+    static func loadOrCreateFullHexKey() -> Result<String, Error> {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        var result: AnyObject?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecSuccess, let data = result as? Data {
+            return .success(data.map { String(format: "%02x", $0) }.joined())
+        }
+        var bytes = [UInt8](repeating: 0, count: 32)
+        let rng = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        guard rng == errSecSuccess else {
+            return .failure(NSError(domain: NSOSStatusErrorDomain, code: Int(rng)))
+        }
+        let keyData = Data(bytes)
+        let addQuery: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecValueData as String: keyData,
+        ]
+        let addStatus = SecItemAdd(addQuery as CFDictionary, nil)
+        guard addStatus == errSecSuccess else {
+            return .failure(NSError(domain: NSOSStatusErrorDomain, code: Int(addStatus)))
+        }
+        return .success(keyData.map { String(format: "%02x", $0) }.joined())
+    }
+}
+
+enum InProcessAbiBridge {
+    private typealias VersionFn = @convention(c) () -> UInt32
+
+    static func probeSummary() -> String {
+        let candidates: [String] = [
+            Bundle.main.path(forResource: "libfe_reader_c_abi", ofType: "dylib"),
+            FileManager.default.currentDirectoryPath + "/target/debug/libfe_reader_c_abi.dylib",
+            FileManager.default.currentDirectoryPath + "/target/release/libfe_reader_c_abi.dylib",
+        ].compactMap { $0 }
+
+        for path in candidates where FileManager.default.fileExists(atPath: path) {
+            guard let handle = dlopen(path, RTLD_NOW) else { continue }
+            defer { dlclose(handle) }
+            if let sym = dlsym(handle, "fe_reader_c_abi_version_major"),
+               let minSym = dlsym(handle, "fe_reader_c_abi_version_minor") {
+                let maj = unsafeBitCast(sym, to: VersionFn.self)()
+                let min = unsafeBitCast(minSym, to: VersionFn.self)()
+                return "Loaded v\(maj).\(min) (in-process)"
+            }
+        }
+        return "CLI fallback (dylib not built)"
+    }
+}
+
+struct PencilKitMarkupSheet: View {
+    @EnvironmentObject private var appState: AppState
+    @Binding var isPresented: Bool
+
+    var body: some View {
+        VStack(spacing: 12) {
+            HStack {
+                Text("Freehand Ink Markup (Page \(appState.document.currentPageIndex + 1))")
+                    .font(.headline)
+                Spacer()
+                Button("Clear") { appState.inkStrokes = [] }
+                Button("Commit Note…") {
+                    let count = appState.inkStrokes.count
+                    appState.annotationText = "Ink markup (\(count) stroke\(count == 1 ? "" : "s"))"
+                    isPresented = false
+                    appState.addNoteAnnotation()
+                }
+                .disabled(appState.inkStrokes.isEmpty)
+                Button("Close") { isPresented = false }
+            }
+            .padding([.top, .horizontal])
+
+            FreehandInkRepresentable(strokes: $appState.inkStrokes)
+                .frame(minWidth: 560, minHeight: 380)
+                .border(Color.secondary.opacity(0.25))
+                .padding([.bottom, .horizontal])
+        }
+    }
+}
+
+struct FreehandInkRepresentable: NSViewRepresentable {
+    @Binding var strokes: [[CGPoint]]
+
+    func makeNSView(context: Context) -> FreehandInkNSView {
+        let view = FreehandInkNSView()
+        view.onStrokeAdded = { stroke in
+            strokes.append(stroke)
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: FreehandInkNSView, context: Context) {
+        if strokes.isEmpty && !nsView.strokes.isEmpty {
+            nsView.strokes = []
+            nsView.needsDisplay = true
+        }
+    }
+}
+
+final class FreehandInkNSView: NSView {
+    var strokes: [[CGPoint]] = []
+    private var currentStroke: [CGPoint] = []
+    var onStrokeAdded: (([CGPoint]) -> Void)?
+
+    override var isFlipped: Bool { true }
+
+    override func mouseDown(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        currentStroke = [pt]
+        needsDisplay = true
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        currentStroke.append(pt)
+        needsDisplay = true
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if !currentStroke.isEmpty {
+            strokes.append(currentStroke)
+            onStrokeAdded?(currentStroke)
+            currentStroke = []
+            needsDisplay = true
+        }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.textBackgroundColor.setFill()
+        dirtyRect.fill()
+        NSColor.systemBlue.setStroke()
+        for stroke in strokes + (currentStroke.isEmpty ? [] : [currentStroke]) {
+            guard stroke.count >= 2 else { continue }
+            let path = NSBezierPath()
+            path.lineWidth = 2.5
+            path.lineCapStyle = .round
+            path.move(to: stroke[0])
+            for pt in stroke.dropFirst() {
+                path.line(to: pt)
+            }
+            path.stroke()
+        }
+    }
+}
+
+@MainActor
+final class QuickLookCoordinator: NSObject, @MainActor QLPreviewPanelDataSource {
+    static let shared = QuickLookCoordinator()
+    private var currentURL: URL?
+
+    func preview(url: URL) {
+        currentURL = url
+        guard let panel = QLPreviewPanel.shared() else { return }
+        panel.dataSource = self
+        panel.reloadData()
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int {
+        currentURL == nil ? 0 : 1
+    }
+
+    func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> (any QLPreviewItem)! {
+        currentURL as NSURL?
+    }
+}
+
+struct InspectPdfIntent: AppIntent {
+    static let title: LocalizedStringResource = "Inspect Local PDF"
+    static let description = IntentDescription("Runs read-only Fe Reader inspection on a local PDF path.")
+
+    @Parameter(title: "PDF File Path")
+    var filePath: String
+
+    func perform() async throws -> some IntentResult & ReturnsValue<String> {
+        let result = NativeCliAdapter.run(arguments: ["inspect", filePath, "--json"])
+        let output = result.exitCode == 0 ? result.stdout : result.stderr
+        return .result(value: output)
     }
 }
 

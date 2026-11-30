@@ -3,7 +3,9 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
-use fe_reader_pdf_model::PdfLabSession;
+use fe_reader_pdf_model::{
+    PdfLabSession, inspect_prepress_raw_facts_bytes, inspect_prepress_raw_facts_path,
+};
 use serde::{Deserialize, Serialize};
 use std::{path::Path, process::Command};
 
@@ -123,6 +125,95 @@ impl PrepressReport {
                 art_box: None,
             }],
             adapter_notes: Vec::new(),
+        }
+    }
+
+    /// Builds a prepress report directly from PDF bytes using `fe_reader_pdf_model`.
+    pub fn inspect_pdf_bytes(
+        document_id: impl Into<String>,
+        bytes: &[u8],
+    ) -> Result<Self, PrepressError> {
+        let raw = inspect_prepress_raw_facts_bytes(bytes)
+            .map_err(|err| PrepressError::invalid(err.to_string()))?;
+        Ok(Self::from_raw_facts(document_id.into(), raw))
+    }
+
+    /// Builds a prepress report directly from a PDF file path using `fe_reader_pdf_model`.
+    pub fn inspect_pdf_path(path: &Path) -> Result<Self, PrepressError> {
+        let raw = inspect_prepress_raw_facts_path(path)
+            .map_err(|err| PrepressError::invalid(err.to_string()))?;
+        let doc_id = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("document.pdf")
+            .to_string();
+        Ok(Self::from_raw_facts(doc_id, raw))
+    }
+
+    fn from_raw_facts(document_id: String, raw: fe_reader_pdf_model::PdfPrepressRawFacts) -> Self {
+        let output_intents = raw
+            .output_intents
+            .into_iter()
+            .map(|oi| OutputIntentSummary {
+                object_id: oi.object_id,
+                subtype: oi.subtype,
+                profile_description: oi.profile_description.filter(|s| !s.trim().is_empty()),
+                page_index: None,
+            })
+            .collect();
+
+        let colour_findings = raw
+            .colour_spaces
+            .into_iter()
+            .map(|cs| {
+                let is_device = cs == "DeviceRGB" || cs == "DeviceCMYK" || cs == "DeviceGray";
+                ColourFinding {
+                    page_index: None,
+                    category: if is_device {
+                        "device_colour_space".to_string()
+                    } else {
+                        "calibrated_or_spot_colour_space".to_string()
+                    },
+                    code: format!("cs_{}", cs.to_lowercase()),
+                    message: format!("Referenced colour space: {cs}"),
+                    preservation_risk: cs == "Separation" || cs == "DeviceN",
+                }
+            })
+            .collect();
+
+        let font_findings = raw
+            .fonts
+            .into_iter()
+            .map(|f| FontFinding {
+                page_index: Some(f.page_index),
+                font_name: f.font_name,
+                embedded: f.embedded,
+                subset: f.subset,
+                has_to_unicode: f.has_to_unicode,
+                extraction_risk: !f.has_to_unicode || !f.embedded,
+            })
+            .collect();
+
+        let page_box_findings = raw
+            .page_boxes
+            .into_iter()
+            .map(|b| PageBoxFinding {
+                page_index: b.page_index,
+                media_box: b.media_box,
+                crop_box: b.crop_box,
+                bleed_box: b.bleed_box,
+                trim_box: b.trim_box,
+                art_box: b.art_box,
+            })
+            .collect();
+
+        Self {
+            document_id,
+            output_intents,
+            colour_findings,
+            font_findings,
+            page_box_findings,
+            adapter_notes: vec!["lopdf/fe_reader_pdf_model direct inspection".to_string()],
         }
     }
 
