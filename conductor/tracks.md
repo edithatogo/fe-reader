@@ -301,3 +301,8 @@ Evaluate an xtask-only maintained YAML parser replacement with typed `BudgetFile
 
 - [x] **Track: PDF Optimisation & Linearisation (Track AC)**
 *Link: [./archive/track-AC-optimization-linearization/](./archive/track-AC-optimization-linearization/)*
+
+---
+
+- [x] **Track: Signed Documents Inspection & macOS Verification**
+*Link: [./archive/track-CB-signed-documents-macos/](./archive/track-CB-signed-documents-macos/)*
