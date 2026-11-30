@@ -1,5 +1,6 @@
 import Foundation
 import Security
+import SwiftData
 
 /// XPC service identifier for isolated read-only PDF inspection.
 public let feReaderXPCServiceName = "com.edithatogo.fe-reader.xpc-inspector"
@@ -60,6 +61,73 @@ public enum LocalRecentsStore {
         }
         if let data = try? JSONEncoder().encode(items) {
             try? data.write(to: storeURL, options: .atomic)
+        }
+    }
+}
+
+/// SwiftData local-only recent document model (`cloudKitDatabase: .none`).
+@available(macOS 14.0, *)
+@Model
+public final class SavedRecentRecord {
+    @Attribute(.unique) public var path: String
+    public var fileName: String
+    public var pageCount: Int
+    public var lastOpened: Date
+
+    public init(path: String, fileName: String, pageCount: Int, lastOpened: Date = .now) {
+        self.path = path
+        self.fileName = fileName
+        self.pageCount = pageCount
+        self.lastOpened = lastOpened
+    }
+}
+
+/// Local-only SwiftData store for recent documents (zero cloud sync).
+@available(macOS 14.0, *)
+@MainActor
+public enum SwiftDataRecentsStore {
+    public static func makeContainer(inMemory: Bool = false) throws -> ModelContainer {
+        let schema = Schema([SavedRecentRecord.self])
+        let config = ModelConfiguration(
+            schema: schema,
+            isStoredInMemoryOnly: inMemory,
+            cloudKitDatabase: .none
+        )
+        return try ModelContainer(for: schema, configurations: [config])
+    }
+
+    public static func record(
+        in container: ModelContainer,
+        path: String,
+        fileName: String,
+        pageCount: Int
+    ) throws {
+        let context = container.mainContext
+        let descriptor = FetchDescriptor<SavedRecentRecord>(
+            predicate: #Predicate { $0.path == path }
+        )
+        if let existing = try context.fetch(descriptor).first {
+            existing.fileName = fileName
+            existing.pageCount = pageCount
+            existing.lastOpened = .now
+        } else {
+            context.insert(SavedRecentRecord(path: path, fileName: fileName, pageCount: pageCount))
+        }
+        try context.save()
+    }
+
+    public static func load(from container: ModelContainer) throws -> [SharedRecentRecord] {
+        let context = container.mainContext
+        let descriptor = FetchDescriptor<SavedRecentRecord>(
+            sortBy: [SortDescriptor(\.lastOpened, order: .reverse)]
+        )
+        return try context.fetch(descriptor).map {
+            SharedRecentRecord(
+                path: $0.path,
+                fileName: $0.fileName,
+                pageCount: $0.pageCount,
+                lastOpened: $0.lastOpened
+            )
         }
     }
 }

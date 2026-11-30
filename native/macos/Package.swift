@@ -32,5 +32,10 @@ let package = Package(
             dependencies: ["FeReaderShared"],
             path: "Sources/FeReaderWidgetExtension"
         ),
+        .testTarget(
+            name: "FeReaderSharedTests",
+            dependencies: ["FeReaderShared"],
+            path: "Tests/FeReaderSharedTests"
+        ),
     ]
 )
