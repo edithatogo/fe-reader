@@ -1,0 +1,1 @@
+{"track":"track-CF-ios-ipados-native-parity","phase":"CF0","task":"parity-contract-and-plan","validation":"python3 -m json.tool + python3 scripts/conductor_lifecycle_check.py --require-git-note"}
