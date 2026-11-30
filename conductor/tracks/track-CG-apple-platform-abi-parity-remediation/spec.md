@@ -34,8 +34,8 @@ Track CF is currently a specification and a typechecked scaffold, not verified p
 ### R1 — Make the contract truthful and enforceable
 
 - Add a schema for `contracts/apple-platform-parity.json` and a checker that validates every claimed framework, capability, shared target and ABI against real import/usage evidence.
+- Reference the [cross-platform gap alternatives](contracts/cross_platform/gap_alternatives.json) covering every Apple parity framework across Android, Linux, and Windows with native-first policies and shared-Rust-engine mappings.
 - Record per-platform implementation states (`implemented`, `partial`, `probe-only`, `contract-only`, `absent`, `external-gate`).
-- Reference the gap analysis from the contract.
 - Keep `docs/platform-parity-matrix.json` aligned with the contract and keep iOS `plan-only` until the relevant acceptance criteria pass.
 - Update Track CF so its mapping table is explicitly a target architecture, not a current parity claim.
 
@@ -98,6 +98,14 @@ Track CF is currently a specification and a typechecked scaffold, not verified p
 - Record API compatibility notes and versioning decisions for any new UniFFI/C ABI surface.
 - Run phase gates, `conductor-review`, lifecycle checks, push commits and notes, and wait for green CI before closing the track.
 
+### R7 — Cross-platform (Android/Linux/Windows) alternatives and native-first selection
+
+- Maintain the versioned cross-platform mapping at [contracts/cross_platform/gap_alternatives.json](contracts/cross_platform/gap_alternatives.json) covering all 21 Apple parity frameworks on Android, Linux and Windows.
+- Every entry records: `alternative_sdk`, pinned `version`, `approach` (`native_api`/`platform_sdk`/`third_party`), `native_option`, `shared_engine`, `selection_rationale`, `status`, `evaluation_criteria` and a documentation URL.
+- Selection policy: prefer native/first-party OS APIs where OS integration matters (biometrics, signing keys, file types, hardware acceleration); use the shared Rust engine (`pdfium-render`, `hayro`, `rusqlite`, `wgpu`, `fe_reader_security`) where cross-platform consistency matters; record why when neither exists.
+- Keep `fe_reader_core` pure; platform alternatives live in adapters or the shell, never in core.
+- Reject any alternative that defaults on cloud/ML/network without an explicit opt-in gate.
+
 ## Non-functional requirements
 
 - Local-first: no cloud sync, telemetry, analytics or document uploads by default.
@@ -120,6 +128,7 @@ Track CF is currently a specification and a typechecked scaffold, not verified p
 - The iOS app target builds for simulator and device and launches with a document picker.
 - iOS framework statuses in the contract match actual imports/use; no `direct_1_to_1` claim remains for an absent or probe-only framework.
 - App Intents, AppleScript, URL/document types, widget/thumbnail/XPC/share extensions and background tasks have an explicit implemented or deferred-external-gate status.
+- Cross-platform gap alternatives at `contracts/cross_platform/gap_alternatives.json` are valid and cover all 21 Apple parity frameworks on Android, Linux, and Windows with native-first policies and shared-Rust-engine mappings.
 - macOS and iOS shared tests pass; an iOS UI smoke test covers open, OCR, scan, ink and share flows.
 - `docs/platform-parity-matrix.json`, Track CF, the contract and the gap analysis agree.
 - `python3 scripts/conductor_lifecycle_check.py` passes and CI is green for the final SHA.
