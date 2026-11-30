@@ -679,11 +679,12 @@
       "id": "scanned-ocr",
       "family": "ocr-searchable-pdfs",
       "public_claim": "OCR and searchable-PDF workflows remain provider-gated and opt-in.",
-      "support_level": "documented_limitation",
+      "support_level": "preview",
       "evidence": [
         "fixtures/corpus/scanned-ocr/README.md",
         "scripts/ocr_searchable_pdf_contract_smoke.py",
-        "docs/compatibility-corpus-governance.md"
+        "docs/compatibility-corpus-governance.md",
+        "native/macos/FeReaderNativeApp.swift"
       ],
       "oracle_requirements": [
         "PDFium",
@@ -702,11 +703,12 @@
       "id": "searchable-pdf-gating",
       "family": "ocr-searchable-pdfs",
       "public_claim": "Keep OCR-backed searchable-PDF planning provider-gated and opt-in until quality evidence lands.",
-      "support_level": "documented_limitation",
+      "support_level": "preview",
       "evidence": [
         "scripts/ocr_searchable_pdf_contract_smoke.py",
         "docs/scanning-ocr-ingestion.md",
-        "docs/stable-reader-readiness.md"
+        "docs/stable-reader-readiness.md",
+        "native/macos/FeReaderNativeApp.swift"
       ],
       "oracle_requirements": [],
       "fixtures": [],
