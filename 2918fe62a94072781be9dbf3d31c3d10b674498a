@@ -1,0 +1,1 @@
+{"track":"track-CF-ios-ipados-native-parity","phase":"CF2-CF4","task":"xcframework-scene-drop-ci","validation":"bash -n + ios swiftc -warnings-as-errors + mobile checks + conductor_lifecycle_check.py"}
