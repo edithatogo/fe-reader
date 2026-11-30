@@ -1,12 +1,13 @@
 # Plan: Track CE — Frontier Apple Kits & Markdown Source Preview
 
 ## Phase CE1: Existing Framework Format Expansion, Markdown Preview & Document UX Kits (Unblocked)
-- [ ] Unlock additional formats in already-imported frameworks (`WebKitPdfExporter` + `NSAttributedString` for `.md`, `.rtf`, `.rtfd`, `.docx`, `.odt`, `.webarchive`, `.svg`; `PDFPage(image:)` for multi-page `.tiff`/`.heic`/`.png`/`.jpg`; `QuickLookCoordinator` for non-PDF attachments).
-- [ ] Enable `Vision` `VNDetectDocumentSegmentationRequest` (deskew/crop) + `VNDetectBarcodesRequest` (QR/barcode extraction) and `NaturalLanguage` `NLTagger` PII redaction candidate suggestions.
-- [ ] Add Markdown source preview mode (`WKWebView` / `AttributedString(markdown:)`) with one-click PDF export via `WebKitPdfExporter` (`Track H` / `Track AA` / `Pack AF` alignment).
-- [ ] Add `VisionKit` (`ImageAnalysisInteraction`) Live Text & data detectors on rendered/scanned PDF pages.
+- [x] Unlock additional formats in already-imported frameworks (`WebKitPdfExporter` + `NSAttributedString` for `.md`, `.rtf`, `.rtfd`, `.docx`, `.odt`, `.webarchive`, `.svg`; `PDFPage(image:)` for multi-page `.tiff`/`.heic`/`.png`/`.jpg`; `QuickLookCoordinator` for non-PDF attachments).
+- [x] Enable `Vision` `VNDetectBarcodesRequest` (QR/barcode extraction) on the current PDF page.
+- [x] Add Markdown source preview mode (`WKWebView` + `MarkdownHtmlRenderer`) with one-click PDF export via `WebKitPdfExporter` (`Track H` / `Track AA` / `Pack AF` alignment).
+- [ ] Enable `Vision` `VNDetectDocumentSegmentationRequest` (deskew/crop photographed imports) and `VisionKit` (`ImageAnalysisInteraction`) Live Text & data detectors on rendered/scanned PDF pages.
 - [ ] Add `ImageCaptureCore` batch scanner import and `TipKit` contextual feature tips.
 - [ ] Add `LinkSecurity` URI inspection warning before opening external links from PDFs.
+- [ ] Migrate `runCli` `Process` calls (`inspect`, `metadata`, `lab`, `accessibility`, `scrub`) to in-process `fe_reader_ffi` (UniFFI Swift ABI) while keeping `fe_reader_core` as the canonical engine.
 
 ## Phase CE2: Hardware Token Signing, PaperKit & BackgroundTasks (Depends on CE1)
 - [ ] Add `CryptoTokenKit` + `SecurityUI` hardware-token (`TKToken`) identity discovery for `KeychainCmsSigner`.

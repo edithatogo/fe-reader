@@ -440,12 +440,16 @@ final class AppState: ObservableObject {
     @Published var saveInPlace: Bool = false
     @Published var requireBiometricForHighRisk: Bool = true
     @Published var detectedEntities: [String] = []
+    @Published var detectedBarcodes: [String] = []
     @Published var enableSpotlightIndexing: Bool = false
     @Published var aiSummaryText: String = ""
     @Published var aiQuestion: String = ""
     @Published var enableLocalAISummary: Bool = false
     @Published var showTranslationSheet: Bool = false
     @Published var showPencilKitMarkup: Bool = false
+    @Published var showMarkdownPreview: Bool = false
+    @Published var markdownPreviewURL: URL?
+    @Published var markdownPreviewHTML: String = ""
     @Published var inProcessAbiStatus: String = InProcessAbiBridge.probeSummary()
     @Published var metalDeviceName: String = MTLCreateSystemDefaultDevice()?.name ?? "Unavailable"
     @Published var inkStrokes: [[CGPoint]] = []
@@ -520,6 +524,7 @@ final class AppState: ObservableObject {
         standardsSummary = nil
         ocrText = ""
         detectedEntities = []
+        detectedBarcodes = []
         aiSummaryText = ""
         selectedSidebar = .reader
         statusText = "\(url.lastPathComponent) • \(pdf.pageCount) page\(pdf.pageCount == 1 ? "" : "s")"
@@ -551,7 +556,12 @@ final class AppState: ObservableObject {
         _ = provider.loadObject(ofClass: URL.self) { [weak self] url, _ in
             guard let url else { return }
             Task { @MainActor [weak self] in
-                self?.openDocument(at: url)
+                let ext = url.pathExtension.lowercased()
+                if ext == "md" || ext == "markdown" || ext == "mdown" {
+                    self?.openMarkdownPreview(at: url)
+                } else {
+                    self?.openDocument(at: url)
+                }
             }
         }
         return true
@@ -719,9 +729,15 @@ final class AppState: ObservableObject {
 
     func convertFileToPDF() {
         let openPanel = NSOpenPanel()
-        openPanel.allowedContentTypes = [.html, .plainText]
+        var allowed: [UTType] = [.html, .plainText, .rtf, .rtfd, .webArchive, .svg, .png, .jpeg, .heic, .tiff, .gif]
+        for ext in ["md", "markdown", "docx", "doc", "odt", "webp"] {
+            if let ut = UTType(filenameExtension: ext) {
+                allowed.append(ut)
+            }
+        }
+        openPanel.allowedContentTypes = allowed
         openPanel.allowsMultipleSelection = false
-        openPanel.title = "Select HTML, Markdown, or Text File to Convert to PDF"
+        openPanel.title = "Select Markdown, RTF, Word, HTML, or Image File to Convert to PDF"
         guard openPanel.runModal() == .OK, let sourceURL = openPanel.url else { return }
 
         let savePanel = NSSavePanel()
@@ -730,23 +746,72 @@ final class AppState: ObservableObject {
         savePanel.title = "Save Converted PDF As"
         guard savePanel.runModal() == .OK, let destURL = savePanel.url else { return }
 
-        let rawText = (try? String(contentsOf: sourceURL, encoding: .utf8)) ?? ""
         let ext = sourceURL.pathExtension.lowercased()
-        let html: String
-        if ext == "html" || ext == "htm" {
-            html = rawText
+        let imageExts: Set<String> = ["png", "jpg", "jpeg", "heic", "tiff", "tif", "webp", "gif", "bmp"]
+        if imageExts.contains(ext) {
+            convertImageToPDF(sourceURL: sourceURL, destURL: destURL)
+            return
+        }
+
+        let htmlToRender: String?
+        if ext == "html" || ext == "htm" || ext == "svg" {
+            exportWebFileToPDF(fileURL: sourceURL, htmlString: nil, destURL: destURL)
+            return
+        } else if ext == "md" || ext == "markdown" || ext == "mdown" {
+            let rawText = (try? String(contentsOf: sourceURL, encoding: .utf8)) ?? ""
+            htmlToRender = Self.renderMarkdownHTML(markdown: rawText, title: sourceURL.lastPathComponent)
+        } else if ["rtf", "rtfd", "doc", "docx", "odt", "webarchive"].contains(ext) {
+            if let attr = try? NSAttributedString(url: sourceURL, options: [:], documentAttributes: nil),
+               let htmlData = try? attr.data(
+                from: NSRange(location: 0, length: attr.length),
+                documentAttributes: [.documentType: NSAttributedString.DocumentType.html]
+               ),
+               let htmlStr = String(data: htmlData, encoding: .utf8) {
+                htmlToRender = htmlStr
+            } else {
+                statusText = "Could not parse \(sourceURL.lastPathComponent) via NSAttributedString"
+                return
+            }
         } else {
-            let escaped = rawText
-                .replacingOccurrences(of: "&", with: "&amp;")
-                .replacingOccurrences(of: "<", with: "&lt;")
-                .replacingOccurrences(of: ">", with: "&gt;")
-            html = """
+            let rawText = (try? String(contentsOf: sourceURL, encoding: .utf8)) ?? ""
+            let escaped = Self.escapeHTML(rawText)
+            htmlToRender = """
             <!doctype html><html><head><meta charset="utf-8">
             <style>body{font-family:-apple-system,sans-serif;margin:48px;line-height:1.5;font-size:13px;white-space:pre-wrap;}</style>
             </head><body>\(escaped)</body></html>
             """
         }
 
+        exportWebFileToPDF(fileURL: sourceURL, htmlString: htmlToRender, destURL: destURL)
+    }
+
+    private func convertImageToPDF(sourceURL: URL, destURL: URL) {
+        guard let image = NSImage(contentsOf: sourceURL) else {
+            statusText = "Failed to decode image \(sourceURL.lastPathComponent)"
+            return
+        }
+        let pdf = PDFDocument()
+        let bitmapReps = image.representations.compactMap { $0 as? NSBitmapImageRep }
+        if bitmapReps.count > 1 {
+            for (idx, rep) in bitmapReps.enumerated() {
+                let pageImage = NSImage(size: rep.size)
+                pageImage.addRepresentation(rep)
+                if let page = PDFPage(image: pageImage) {
+                    pdf.insert(page, at: idx)
+                }
+            }
+        } else if let page = PDFPage(image: image) {
+            pdf.insert(page, at: 0)
+        }
+        guard pdf.pageCount > 0, pdf.write(to: destURL) else {
+            statusText = "Failed to save image PDF: \(destURL.lastPathComponent)"
+            return
+        }
+        openDocument(at: destURL)
+        statusText = "Converted \(sourceURL.lastPathComponent) (\(pdf.pageCount) page\(pdf.pageCount == 1 ? "" : "s")) to PDF"
+    }
+
+    private func exportWebFileToPDF(fileURL sourceURL: URL, htmlString: String?, destURL: URL) {
         statusText = "Converting \(sourceURL.lastPathComponent) via WebKit…"
         let webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 612, height: 792))
         let delegate = WebKitPdfExporter { [weak self] result in
@@ -767,7 +832,155 @@ final class AppState: ObservableObject {
         }
         self.activeWebExporter = (webView, delegate)
         webView.navigationDelegate = delegate
-        webView.loadHTMLString(html, baseURL: sourceURL.deletingLastPathComponent())
+        if let htmlString {
+            webView.loadHTMLString(htmlString, baseURL: sourceURL.deletingLastPathComponent())
+        } else {
+            webView.loadFileURL(sourceURL, allowingReadAccessTo: sourceURL.deletingLastPathComponent())
+        }
+    }
+
+    func openMarkdownPreviewPicker() {
+        let panel = NSOpenPanel()
+        var types: [UTType] = [.plainText]
+        for ext in ["md", "markdown", "mdown"] {
+            if let ut = UTType(filenameExtension: ext) {
+                types.insert(ut, at: 0)
+            }
+        }
+        panel.allowedContentTypes = types
+        panel.allowsMultipleSelection = false
+        panel.title = "Preview Markdown File"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        openMarkdownPreview(at: url)
+    }
+
+    func openMarkdownPreview(at url: URL) {
+        guard let markdown = try? String(contentsOf: url, encoding: .utf8) else {
+            statusText = "Failed to read Markdown: \(url.lastPathComponent)"
+            return
+        }
+        markdownPreviewURL = url
+        markdownPreviewHTML = Self.renderMarkdownHTML(markdown: markdown, title: url.lastPathComponent)
+        showMarkdownPreview = true
+        statusText = "Previewing Markdown: \(url.lastPathComponent)"
+    }
+
+    func exportMarkdownPreviewToPDF() {
+        guard let sourceURL = markdownPreviewURL else { return }
+        let savePanel = NSSavePanel()
+        savePanel.allowedContentTypes = [.pdf]
+        savePanel.nameFieldStringValue = sourceURL.deletingPathExtension().lastPathComponent + ".pdf"
+        savePanel.title = "Export Markdown to PDF"
+        guard savePanel.runModal() == .OK, let destURL = savePanel.url else { return }
+        showMarkdownPreview = false
+        exportWebFileToPDF(fileURL: sourceURL, htmlString: markdownPreviewHTML, destURL: destURL)
+    }
+
+    private static func escapeHTML(_ text: String) -> String {
+        text
+            .replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+            .replacingOccurrences(of: "\"", with: "&quot;")
+    }
+
+    private static func renderMarkdownHTML(markdown: String, title: String) -> String {
+        let lines = markdown.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
+        var out: [String] = []
+        var inCodeBlock = false
+        var listTag: String? = nil
+
+        func closeList() {
+            if let tag = listTag {
+                out.append("</\(tag)>")
+                listTag = nil
+            }
+        }
+
+        func inlineHTML(_ text: String) -> String {
+            var result = escapeHTML(text)
+            for (pattern, template) in [
+                (#"`([^`]+)`"#, "<code>$1</code>"),
+                (#"\*\*([^*]+)\*\*"#, "<strong>$1</strong>"),
+                (#"\*([^*]+)\*"#, "<em>$1</em>"),
+                (#"\[([^\]]+)\]\((https?://[^)\s]+)\)"#, "<a href=\"$2\">$1</a>")
+            ] {
+                if let regex = try? NSRegularExpression(pattern: pattern) {
+                    let range = NSRange(result.startIndex..., in: result)
+                    result = regex.stringByReplacingMatches(in: result, range: range, withTemplate: template)
+                }
+            }
+            return result
+        }
+
+        for rawLine in lines {
+            let trimmed = rawLine.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("```") {
+                closeList()
+                out.append(inCodeBlock ? "</code></pre>" : "<pre><code>")
+                inCodeBlock.toggle()
+                continue
+            }
+            if inCodeBlock {
+                out.append(escapeHTML(rawLine))
+                continue
+            }
+            if trimmed.isEmpty {
+                closeList()
+                continue
+            }
+            if trimmed == "---" || trimmed == "***" || trimmed == "___" {
+                closeList()
+                out.append("<hr>")
+                continue
+            }
+            if let spaceIdx = trimmed.firstIndex(of: " "),
+               trimmed[..<spaceIdx].allSatisfy({ $0 == "#" }),
+               !trimmed[..<spaceIdx].isEmpty,
+               trimmed[..<spaceIdx].count <= 6 {
+                closeList()
+                let level = trimmed[..<spaceIdx].count
+                let heading = String(trimmed[trimmed.index(after: spaceIdx)...])
+                out.append("<h\(level)>\(inlineHTML(heading))</h\(level)>")
+                continue
+            }
+            if trimmed.hasPrefix("> ") {
+                closeList()
+                out.append("<blockquote><p>\(inlineHTML(String(trimmed.dropFirst(2))))</p></blockquote>")
+                continue
+            }
+            if trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") {
+                if listTag != "ul" {
+                    closeList()
+                    out.append("<ul>")
+                    listTag = "ul"
+                }
+                out.append("<li>\(inlineHTML(String(trimmed.dropFirst(2))))</li>")
+                continue
+            }
+            if let dotIdx = trimmed.firstIndex(of: "."),
+               !trimmed[..<dotIdx].isEmpty,
+               trimmed[..<dotIdx].allSatisfy(\.isNumber),
+               trimmed.index(after: dotIdx) < trimmed.endIndex,
+               trimmed[trimmed.index(after: dotIdx)] == " " {
+                if listTag != "ol" {
+                    closeList()
+                    out.append("<ol>")
+                    listTag = "ol"
+                }
+                out.append("<li>\(inlineHTML(String(trimmed[trimmed.index(dotIdx, offsetBy: 2)...])))</li>")
+                continue
+            }
+            closeList()
+            out.append("<p>\(inlineHTML(trimmed))</p>")
+        }
+        if inCodeBlock { out.append("</code></pre>") }
+        closeList()
+        return """
+        <!doctype html><html><head><meta charset="utf-8"><title>\(escapeHTML(title))</title>
+        <style>:root{color-scheme:light dark;}body{font-family:-apple-system,sans-serif;margin:36px auto;max-width:760px;padding:0 20px;line-height:1.6;font-size:14px;}pre{padding:12px;border-radius:8px;background:rgba(128,128,128,0.12);overflow-x:auto;}code{font-family:ui-monospace,Menlo,monospace;background:rgba(128,128,128,0.12);padding:1px 4px;border-radius:4px;}pre code{background:transparent;padding:0;}blockquote{border-left:3px solid rgba(128,128,128,0.45);margin:1em 0;padding:2px 14px;opacity:0.85;}</style>
+        </head><body>\(out.joined(separator: "\n"))</body></html>
+        """
     }
 
     var activeWebExporter: (WKWebView, WebKitPdfExporter)?
@@ -1044,9 +1257,45 @@ final class AppState: ObservableObject {
         }
     }
 
-    func previewInQuickLook() {
-        guard let url = document.fileURL else { return }
-        QuickLookCoordinator.shared.preview(url: url)
+    func previewInQuickLook(url: URL? = nil) {
+        guard let targetURL = url ?? document.fileURL else { return }
+        QuickLookCoordinator.shared.preview(url: targetURL)
+    }
+
+    func scanBarcodesOnCurrentPage() {
+        guard let pdf = document.pdfDocument,
+              let page = pdf.page(at: document.currentPageIndex) else {
+            detectedBarcodes = []
+            statusText = "Open a PDF to scan barcodes"
+            return
+        }
+        let thumb = page.thumbnail(of: CGSize(width: 1400, height: 1800), for: .mediaBox)
+        guard let cgImage = thumb.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+            statusText = "Failed to rasterize page for barcode scan"
+            return
+        }
+        statusText = "Scanning barcodes via Vision…"
+        Task.detached(priority: .userInitiated) {
+            let request = VNDetectBarcodesRequest()
+            let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
+            do {
+                try handler.perform([request])
+                let payloads = (request.results ?? []).compactMap { obs -> String? in
+                    guard let value = obs.payloadStringValue, !value.isEmpty else { return nil }
+                    return "[\(obs.symbology.rawValue)] \(value)"
+                }
+                await MainActor.run { [weak self] in
+                    self?.detectedBarcodes = payloads
+                    self?.statusText = payloads.isEmpty
+                        ? "Vision found 0 barcodes on current page"
+                        : "Vision found \(payloads.count) barcode(s)"
+                }
+            } catch {
+                await MainActor.run { [weak self] in
+                    self?.statusText = "Barcode scan failed: \(error.localizedDescription)"
+                }
+            }
+        }
     }
 
     func ensureReceiptKeyInKeychain() {
@@ -1631,7 +1880,15 @@ struct InspectorPanel: View {
                         .disabled(appState.document.phase != .open)
                     Button("Translate…") { appState.showTranslationSheet = true }
                         .disabled(appState.document.phase != .open && appState.ocrText.isEmpty)
-                    Button("HTML/Text → PDF…") { appState.convertFileToPDF() }
+                }
+                HStack {
+                    Button("Import → PDF…") { appState.convertFileToPDF() }
+                    Button("Markdown…") { appState.openMarkdownPreviewPicker() }
+                        .sheet(isPresented: $appState.showMarkdownPreview) {
+                            MarkdownPreviewSheet(appState: appState)
+                        }
+                    Button("Barcodes") { appState.scanBarcodesOnCurrentPage() }
+                        .disabled(appState.document.phase != .open)
                 }
                 .translationPresentation(
                     isPresented: $appState.showTranslationSheet,
@@ -1669,6 +1926,13 @@ struct InspectorPanel: View {
                     Button("Quick Look") { appState.previewInQuickLook() }
                         .disabled(appState.document.phase != .open)
                     Button("Keychain Key") { appState.ensureReceiptKeyInKeychain() }
+                }
+                if !appState.detectedBarcodes.isEmpty {
+                    ForEach(appState.detectedBarcodes.prefix(10), id: \.self) { code in
+                        Text("Barcode: \(code)")
+                            .font(.caption)
+                            .textSelection(.enabled)
+                    }
                 }
                 if !appState.detectedEntities.isEmpty {
                     ForEach(appState.detectedEntities.prefix(10), id: \.self) { entity in
@@ -2009,6 +2273,47 @@ enum InProcessAbiBridge {
             }
         }
         return "CLI fallback (dylib not built)"
+    }
+}
+
+struct MarkdownWebView: NSViewRepresentable {
+    let html: String
+    let baseURL: URL?
+
+    func makeNSView(context: Context) -> WKWebView {
+        let webView = WKWebView()
+        webView.loadHTMLString(html, baseURL: baseURL)
+        return webView
+    }
+
+    func updateNSView(_ webView: WKWebView, context: Context) {
+        webView.loadHTMLString(html, baseURL: baseURL)
+    }
+}
+
+struct MarkdownPreviewSheet: View {
+    @ObservedObject var appState: AppState
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(appState.markdownPreviewURL?.lastPathComponent ?? "Markdown Preview")
+                    .font(.headline)
+                Spacer()
+                if let url = appState.markdownPreviewURL {
+                    Button("Quick Look") { appState.previewInQuickLook(url: url) }
+                }
+                Button("Export & Open as PDF…") { appState.exportMarkdownPreviewToPDF() }
+                    .buttonStyle(.borderedProminent)
+                Button("Close") { appState.showMarkdownPreview = false }
+            }
+            MarkdownWebView(
+                html: appState.markdownPreviewHTML,
+                baseURL: appState.markdownPreviewURL?.deletingLastPathComponent()
+            )
+            .frame(minWidth: 680, minHeight: 520)
+        }
+        .padding()
     }
 }
 
