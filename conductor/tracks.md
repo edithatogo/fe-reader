@@ -286,3 +286,13 @@ Native UX refinement rules:
 *Link: [./archive/serde_yaml_qualification_20261118/](./archive/serde_yaml_qualification_20261118/)*
 
 Evaluate an xtask-only maintained YAML parser replacement with typed `BudgetFile` differential fixtures; retain existing Serde contracts and unrelated format parsers. Planning only; no dependency change or runtime acceptance.
+
+---
+
+- [x] **Track: macOS Native Platform Capabilities**
+*Link: [./archive/track-BZ-macos-native-platform-capabilities/](./archive/track-BZ-macos-native-platform-capabilities/)*
+
+---
+
+- [x] **Track: macOS Multi-Target Bundle & Extensions**
+*Link: [./archive/track-CA-macos-multitarget-bundle-extensions/](./archive/track-CA-macos-multitarget-bundle-extensions/)*

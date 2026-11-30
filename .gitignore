@@ -2,6 +2,7 @@
 
 # Rust build output
 /target/
+.build/
 
 # Starlight/Astro docs output
 /docs-site/.astro/

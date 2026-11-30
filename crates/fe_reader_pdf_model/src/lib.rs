@@ -12,6 +12,10 @@ use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::Path;
 
+mod diagnostics;
+pub use diagnostics::*;
+mod mutations;
+pub use mutations::*;
 mod writer;
 pub use writer::*;
 

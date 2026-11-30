@@ -9,12 +9,14 @@ use fe_reader_core::{
     list_recovery_required_transaction_sidecars, read_transaction_sidecar,
     write_transaction_sidecar,
 };
+use fe_reader_facade::WorkflowFacade;
 use fe_reader_metadata::{MetadataOperation, MetadataScrubMode};
 use fe_reader_prepress::PrepressReport;
 use fe_reader_render::RenderBackend;
 use fe_reader_search::{SearchQuery, build_search_index_records, search_spans};
 use fe_reader_security::{PdfActiveContentKind, evaluate_pdf_active_content_policy};
 use fe_reader_security::{PolicyAction, SecurityPolicy, evaluate_policy};
+use std::path::{Path, PathBuf};
 
 #[cfg(feature = "mimalloc-allocator")]
 #[global_allocator]
@@ -201,6 +203,123 @@ enum Command {
         /// android-intent, ios-app-intent, web, browser-extension, local-api, plugin.
         #[arg(long, default_value = "cli")]
         source: String,
+    },
+    /// Inspect security, permissions, and active content without mutating the PDF.
+    SecurityScan {
+        /// Path to a PDF file.
+        path: String,
+        /// Emit JSON output.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Inspect document outlines (bookmarks) and embedded file attachments.
+    Outline {
+        /// Path to a PDF file.
+        path: String,
+        /// Emit JSON output.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Apply an approved page-organization operation (rotate, delete, or reorder) to a new output file.
+    PageOps {
+        /// Input PDF path.
+        path: String,
+        /// Output PDF path.
+        #[arg(long)]
+        output: String,
+        /// Rotate a 0-based page: `<page>:<degrees>` (e.g. `0:90`).
+        #[arg(long)]
+        rotate: Option<String>,
+        /// Delete a 0-based page index.
+        #[arg(long)]
+        delete: Option<u32>,
+        /// Reorder all pages as comma-separated 0-based indices (e.g. `1,0,2`).
+        #[arg(long)]
+        reorder: Option<String>,
+        /// Explicit approval token required to apply the mutation.
+        #[arg(long)]
+        approval_token: String,
+        /// Optional 64-hex Ed25519 secret key used to sign the receipt envelope.
+        #[arg(long)]
+        sign_key_hex: Option<String>,
+        /// Emit JSON output.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Apply approved AcroForm field values (and optional flattening) to a new output file.
+    FormFill {
+        /// Input PDF path.
+        path: String,
+        /// Output PDF path.
+        #[arg(long)]
+        output: String,
+        /// Field assignment `<name>=<value>` (repeatable).
+        #[arg(long = "field")]
+        fields: Vec<String>,
+        /// Flatten AcroForm after filling.
+        #[arg(long)]
+        flatten: bool,
+        /// Explicit approval token required to apply the mutation.
+        #[arg(long)]
+        approval_token: String,
+        /// Optional 64-hex Ed25519 secret key used to sign the receipt envelope.
+        #[arg(long)]
+        sign_key_hex: Option<String>,
+        /// Emit JSON output.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Add an approved annotation (`Text`, `FreeText`, or `Highlight`) to a new output file.
+    Annotate {
+        /// Input PDF path.
+        path: String,
+        /// Output PDF path.
+        #[arg(long)]
+        output: String,
+        /// Zero-based page index.
+        #[arg(long, default_value_t = 0)]
+        page: u32,
+        /// Annotation subtype (`Text`, `FreeText`, or `Highlight`).
+        #[arg(long, default_value = "Text")]
+        subtype: String,
+        /// Annotation text contents.
+        #[arg(long)]
+        contents: String,
+        /// Bounding rectangle `x1,y1,x2,y2`.
+        #[arg(long, default_value = "72,700,220,730")]
+        rect: String,
+        /// Explicit approval token required to apply the mutation.
+        #[arg(long)]
+        approval_token: String,
+        /// Optional 64-hex Ed25519 secret key used to sign the receipt envelope.
+        #[arg(long)]
+        sign_key_hex: Option<String>,
+        /// Emit JSON output.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Apply an approved sanitizing redaction rewrite to a new output file.
+    Redact {
+        /// Input PDF path.
+        path: String,
+        /// Output PDF path.
+        #[arg(long)]
+        output: String,
+        /// Literal term to redact (repeatable).
+        #[arg(long = "term")]
+        terms: Vec<String>,
+        /// Also scrub `/Info` and `/Metadata`.
+        #[arg(long)]
+        scrub_metadata: bool,
+        /// Explicit approval token required to apply the mutation.
+        #[arg(long)]
+        approval_token: String,
+        /// Optional 64-hex Ed25519 secret key used to sign the receipt envelope.
+        #[arg(long)]
+        sign_key_hex: Option<String>,
+        /// Emit JSON output.
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -476,7 +595,8 @@ fn main() -> Result<()> {
         Command::Prepress { path, json } => {
             let summary = fe_reader_pdf_model::sniff_pdf_path(&path)?;
             let lab = fe_reader_pdf_model::inspect_lab_path(&path)?;
-            let report = PrepressReport::from_pdf_path(&path)?;
+            let report = PrepressReport::inspect_pdf_path(Path::new(&path))
+                .or_else(|_| PrepressReport::from_pdf_path(&path))?;
             let intent = OperationIntent::read_only(
                 OperationSource::Cli,
                 summary.document_id.clone(),
@@ -1062,8 +1182,205 @@ fn main() -> Result<()> {
                 println!("{}", serde_json::to_string_pretty(&decision)?);
             }
         }
+        Command::SecurityScan { path, json } => {
+            let report = fe_reader_pdf_model::inspect_security_and_active_content_path(&path)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                println!("encrypted={}", report.encrypted);
+                println!("has_javascript={}", report.has_javascript);
+                println!("has_launch_actions={}", report.has_launch_actions);
+                println!("has_rich_media={}", report.has_rich_media);
+                println!("has_embedded_files={}", report.has_embedded_files);
+                println!("has_xfa={}", report.has_xfa);
+                println!("quarantine_recommended={}", report.quarantine_recommended);
+            }
+        }
+        Command::Outline { path, json } => {
+            let report = fe_reader_pdf_model::inspect_outline_and_attachments_path(&path)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                println!("outlines={}", report.outlines.len());
+                println!("attachments={}", report.attachments.len());
+            }
+        }
+        Command::PageOps {
+            path,
+            output,
+            rotate,
+            delete,
+            reorder,
+            approval_token,
+            sign_key_hex,
+            json,
+        } => {
+            let summary = WorkflowFacade::inspect(&path)?;
+            let sign_key_bytes = parse_sign_key_hex(sign_key_hex)?;
+            let operation = if let Some(spec) = rotate {
+                let (p, d) = spec
+                    .split_once(':')
+                    .ok_or_else(|| anyhow::anyhow!("--rotate must be <page>:<degrees>"))?;
+                fe_reader_pdf_model::PageOrgOperation::Rotate {
+                    page_index: p.parse()?,
+                    delta_degrees: d.parse()?,
+                }
+            } else if let Some(page_index) = delete {
+                fe_reader_pdf_model::PageOrgOperation::Delete { page_index }
+            } else if let Some(order) = reorder {
+                let new_order = order
+                    .split(',')
+                    .map(|s| s.trim().parse::<u32>())
+                    .collect::<std::result::Result<Vec<_>, _>>()?;
+                fe_reader_pdf_model::PageOrgOperation::Reorder { new_order }
+            } else {
+                bail!("specify one of --rotate, --delete, or --reorder");
+            };
+            let res =
+                WorkflowFacade::apply_page_ops(fe_reader_facade::FacadePageOpsApplyRequest {
+                    source: OperationSource::Cli,
+                    input_path: PathBuf::from(&path),
+                    output_path: PathBuf::from(&output),
+                    expected_sha256_hex: summary.fingerprint.sha256_hex,
+                    plan_id: "cli-page-ops".into(),
+                    approval_token,
+                    operation,
+                    write_mode: fe_reader_core::WriteMode::FullRewrite,
+                    sign_key_bytes,
+                })?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&res)?);
+            } else {
+                println!("{}", res.summary);
+            }
+        }
+        Command::FormFill {
+            path,
+            output,
+            fields,
+            flatten,
+            approval_token,
+            sign_key_hex,
+            json,
+        } => {
+            let summary = WorkflowFacade::inspect(&path)?;
+            let sign_key_bytes = parse_sign_key_hex(sign_key_hex)?;
+            let parsed_fields = fields
+                .into_iter()
+                .map(|entry| {
+                    entry
+                        .split_once('=')
+                        .map(|(k, v)| (k.to_string(), v.to_string()))
+                        .ok_or_else(|| anyhow::anyhow!("--field must be <name>=<value>"))
+                })
+                .collect::<Result<Vec<_>>>()?;
+            let res =
+                WorkflowFacade::apply_form_fill(fe_reader_facade::FacadeFormFillApplyRequest {
+                    source: OperationSource::Cli,
+                    input_path: PathBuf::from(&path),
+                    output_path: PathBuf::from(&output),
+                    expected_sha256_hex: summary.fingerprint.sha256_hex,
+                    plan_id: "cli-form-fill".into(),
+                    approval_token,
+                    fields: parsed_fields,
+                    flatten,
+                    write_mode: fe_reader_core::WriteMode::FullRewrite,
+                    sign_key_bytes,
+                })?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&res)?);
+            } else {
+                println!("{}", res.summary);
+            }
+        }
+        Command::Annotate {
+            path,
+            output,
+            page,
+            subtype,
+            contents,
+            rect,
+            approval_token,
+            sign_key_hex,
+            json,
+        } => {
+            let summary = WorkflowFacade::inspect(&path)?;
+            let sign_key_bytes = parse_sign_key_hex(sign_key_hex)?;
+            let coords: Vec<f64> = rect
+                .split(',')
+                .map(|s| s.trim().parse::<f64>())
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            if coords.len() != 4 {
+                bail!("--rect must have 4 comma-separated numbers");
+            }
+            let res =
+                WorkflowFacade::apply_annotation(fe_reader_facade::FacadeAnnotationApplyRequest {
+                    source: OperationSource::Cli,
+                    input_path: PathBuf::from(&path),
+                    output_path: PathBuf::from(&output),
+                    expected_sha256_hex: summary.fingerprint.sha256_hex,
+                    plan_id: "cli-annotate".into(),
+                    approval_token,
+                    page_index: page,
+                    subtype,
+                    contents,
+                    rect: [coords[0], coords[1], coords[2], coords[3]],
+                    write_mode: fe_reader_core::WriteMode::FullRewrite,
+                    sign_key_bytes,
+                })?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&res)?);
+            } else {
+                println!("{}", res.summary);
+            }
+        }
+        Command::Redact {
+            path,
+            output,
+            terms,
+            scrub_metadata,
+            approval_token,
+            sign_key_hex,
+            json,
+        } => {
+            let summary = WorkflowFacade::inspect(&path)?;
+            let sign_key_bytes = parse_sign_key_hex(sign_key_hex)?;
+            let res = WorkflowFacade::apply_secure_redaction(
+                fe_reader_facade::FacadeRedactionApplyRequest {
+                    source: OperationSource::Cli,
+                    input_path: PathBuf::from(&path),
+                    output_path: PathBuf::from(&output),
+                    expected_sha256_hex: summary.fingerprint.sha256_hex,
+                    plan_id: "cli-redact".into(),
+                    approval_token,
+                    terms,
+                    scrub_metadata,
+                    write_mode: fe_reader_core::WriteMode::SanitizingRewrite,
+                    sign_key_bytes,
+                },
+            )?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&res)?);
+            } else {
+                println!("{}", res.summary);
+            }
+        }
     }
     Ok(())
+}
+
+fn parse_sign_key_hex(sign_key_hex: Option<String>) -> Result<Option<[u8; 32]>> {
+    sign_key_hex
+        .map(|hex| -> Result<[u8; 32]> {
+            let bytes = (0..hex.len())
+                .step_by(2)
+                .map(|i| u8::from_str_radix(hex.get(i..i + 2).unwrap_or("zz"), 16))
+                .collect::<Result<Vec<u8>, _>>()?;
+            bytes
+                .try_into()
+                .map_err(|_| anyhow::anyhow!("sign_key_hex must be 64 hex chars"))
+        })
+        .transpose()
 }
 
 fn format_page_count(page_count: Option<u32>) -> String {
