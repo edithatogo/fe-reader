@@ -165,12 +165,16 @@ pub fn plan_workflow_pack_with_text(
         let mut detected = Vec::new();
         for &(page_index, text) in page_texts {
             for token in text.split_whitespace() {
-                let cleaned = token.trim_matches(|c: char| matches!(c, ',' | '.' | ';' | ':' | ')' | '('));
+                let cleaned =
+                    token.trim_matches(|c: char| matches!(c, ',' | '.' | ';' | ':' | ')' | '('));
                 let is_email = cleaned.contains('@') && cleaned.contains('.');
                 let is_ssn_like = cleaned.len() == 11
                     && cleaned.as_bytes()[3] == b'-'
                     && cleaned.as_bytes()[6] == b'-'
-                    && cleaned.bytes().enumerate().all(|(i, b)| i == 3 || i == 6 || b.is_ascii_digit());
+                    && cleaned
+                        .bytes()
+                        .enumerate()
+                        .all(|(i, b)| i == 3 || i == 6 || b.is_ascii_digit());
                 if is_email || is_ssn_like {
                     detected.push(PatchOperation::RedactRegion {
                         page_index,

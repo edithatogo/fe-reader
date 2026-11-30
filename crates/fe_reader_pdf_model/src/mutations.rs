@@ -297,7 +297,11 @@ fn update_form_field_recursive(
             Object::string_literal(val.as_bytes().to_vec()),
         );
         if flatten {
-            let ff = dict.get(b"Ff").ok().and_then(|o| o.as_i64().ok()).unwrap_or(0);
+            let ff = dict
+                .get(b"Ff")
+                .ok()
+                .and_then(|o| o.as_i64().ok())
+                .unwrap_or(0);
             dict.set(b"Ff".to_vec(), Object::Integer(ff | 1));
         }
         matched.insert(field_name);
@@ -344,7 +348,13 @@ pub fn apply_form_fill_bytes(
 
     let mut matched = BTreeSet::new();
     for fid in field_ids {
-        update_form_field_recursive(&mut doc, fid, &request.fields, request.flatten, &mut matched)?;
+        update_form_field_recursive(
+            &mut doc,
+            fid,
+            &request.fields,
+            request.flatten,
+            &mut matched,
+        )?;
     }
     if matched.is_empty() {
         return Err(PdfWriteError::InvalidInput(
@@ -377,7 +387,11 @@ pub fn apply_form_fill_bytes(
         summary: format!(
             "Updated {} form field(s){}",
             matched.len(),
-            if request.flatten { " and flattened AcroForm" } else { "" }
+            if request.flatten {
+                " and flattened AcroForm"
+            } else {
+                ""
+            }
         ),
     })
 }
@@ -565,7 +579,11 @@ pub fn apply_redaction_bytes(
     let extracted = crate::extract_text_spans_bytes(&output_bytes)
         .map_err(|e| PdfWriteError::VerificationFailed(e.to_string()))?;
     for term in &request.terms {
-        if extracted.spans.iter().any(|s| s.text.contains(term.as_str())) {
+        if extracted
+            .spans
+            .iter()
+            .any(|s| s.text.contains(term.as_str()))
+        {
             return Err(PdfWriteError::VerificationFailed(format!(
                 "redaction verification failed; term '{term}' still present in extracted text"
             )));

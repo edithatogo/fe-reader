@@ -3,20 +3,20 @@
 use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
 use fe_reader_accessibility::AccessibilityAuditReport;
-use fe_reader_facade::WorkflowFacade;
-use std::path::{Path, PathBuf};
 use fe_reader_core::{
     OperationIntent, OperationKind, OperationSource, PatchOperation, PatchPlan, RiskLevel,
     TransactionId, TransactionJournalEntry, TransactionJournalSidecar, TransactionPhase,
     list_recovery_required_transaction_sidecars, read_transaction_sidecar,
     write_transaction_sidecar,
 };
+use fe_reader_facade::WorkflowFacade;
 use fe_reader_metadata::{MetadataOperation, MetadataScrubMode};
 use fe_reader_prepress::PrepressReport;
 use fe_reader_render::RenderBackend;
 use fe_reader_search::{SearchQuery, build_search_index_records, search_spans};
 use fe_reader_security::{PdfActiveContentKind, evaluate_pdf_active_content_policy};
 use fe_reader_security::{PolicyAction, SecurityPolicy, evaluate_policy};
+use std::path::{Path, PathBuf};
 
 #[cfg(feature = "mimalloc-allocator")]
 #[global_allocator]
@@ -1236,17 +1236,18 @@ fn main() -> Result<()> {
             } else {
                 bail!("specify one of --rotate, --delete, or --reorder");
             };
-            let res = WorkflowFacade::apply_page_ops(fe_reader_facade::FacadePageOpsApplyRequest {
-                source: OperationSource::Cli,
-                input_path: PathBuf::from(&path),
-                output_path: PathBuf::from(&output),
-                expected_sha256_hex: summary.fingerprint.sha256_hex,
-                plan_id: "cli-page-ops".into(),
-                approval_token,
-                operation,
-                write_mode: fe_reader_core::WriteMode::FullRewrite,
-                sign_key_bytes,
-            })?;
+            let res =
+                WorkflowFacade::apply_page_ops(fe_reader_facade::FacadePageOpsApplyRequest {
+                    source: OperationSource::Cli,
+                    input_path: PathBuf::from(&path),
+                    output_path: PathBuf::from(&output),
+                    expected_sha256_hex: summary.fingerprint.sha256_hex,
+                    plan_id: "cli-page-ops".into(),
+                    approval_token,
+                    operation,
+                    write_mode: fe_reader_core::WriteMode::FullRewrite,
+                    sign_key_bytes,
+                })?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&res)?);
             } else {
@@ -1312,8 +1313,8 @@ fn main() -> Result<()> {
             if coords.len() != 4 {
                 bail!("--rect must have 4 comma-separated numbers");
             }
-            let res = WorkflowFacade::apply_annotation(
-                fe_reader_facade::FacadeAnnotationApplyRequest {
+            let res =
+                WorkflowFacade::apply_annotation(fe_reader_facade::FacadeAnnotationApplyRequest {
                     source: OperationSource::Cli,
                     input_path: PathBuf::from(&path),
                     output_path: PathBuf::from(&output),
@@ -1326,8 +1327,7 @@ fn main() -> Result<()> {
                     rect: [coords[0], coords[1], coords[2], coords[3]],
                     write_mode: fe_reader_core::WriteMode::FullRewrite,
                     sign_key_bytes,
-                },
-            )?;
+                })?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&res)?);
             } else {

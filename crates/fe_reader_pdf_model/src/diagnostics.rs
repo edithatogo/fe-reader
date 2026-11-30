@@ -487,7 +487,9 @@ pub fn inspect_outline_and_attachments_bytes(
     if let Ok(cat) = doc.catalog()
         && let Ok(names_obj) = cat.get(b"Names")
         && let Some(names_dict) = resolve_dict(&doc, names_obj)
-        && let Ok(ef_id) = names_dict.get(b"EmbeddedFiles").and_then(|o| o.as_reference())
+        && let Ok(ef_id) = names_dict
+            .get(b"EmbeddedFiles")
+            .and_then(|o| o.as_reference())
     {
         let mut visited = BTreeSet::new();
         collect_name_tree_files(&doc, ef_id, &mut visited, &mut attachments);
@@ -509,9 +511,7 @@ pub fn inspect_outline_and_attachments_path(
 
 fn is_subset_font_name(name: &str) -> bool {
     let bytes = name.as_bytes();
-    bytes.len() > 7
-        && bytes[6] == b'+'
-        && bytes[..6].iter().all(|b| b.is_ascii_uppercase())
+    bytes.len() > 7 && bytes[6] == b'+' && bytes[..6].iter().all(|b| b.is_ascii_uppercase())
 }
 
 /// Extracts real prepress, colour, font, and page-box facts from PDF bytes.
@@ -523,7 +523,10 @@ pub fn inspect_prepress_raw_facts_bytes(bytes: &[u8]) -> Result<PdfPrepressRawFa
         && let Ok(arr) = intents.as_array()
     {
         for item in arr {
-            let obj_id = item.as_reference().ok().map(|id| format!("{} {}", id.0, id.1));
+            let obj_id = item
+                .as_reference()
+                .ok()
+                .map(|id| format!("{} {}", id.0, id.1));
             if let Some(dict) = resolve_dict(&doc, item) {
                 let subtype = dict.get(b"S").ok().and_then(obj_to_string);
                 let profile_description = dict
@@ -549,7 +552,8 @@ pub fn inspect_prepress_raw_facts_bytes(bytes: &[u8]) -> Result<PdfPrepressRawFa
         let Ok(page_dict) = doc.get_dictionary(page_id) else {
             continue;
         };
-        let media_box = parse_rect(&doc, page_dict, b"MediaBox").unwrap_or([0.0, 0.0, 612.0, 792.0]);
+        let media_box =
+            parse_rect(&doc, page_dict, b"MediaBox").unwrap_or([0.0, 0.0, 612.0, 792.0]);
         page_boxes.push(PdfRawPageBox {
             page_index,
             media_box,
