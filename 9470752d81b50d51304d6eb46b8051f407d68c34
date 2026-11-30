@@ -1,0 +1,6 @@
+Conductor-Track: track-CC-attachments-forms-standards-macos
+Conductor-Phase: CC2
+Conductor-Task: parity-refresh
+Review: conductor-review passed
+Validation: pdf_parity_registry_check.py + pdf_baseline_parity_check.py + fuzz_smoke.sh
+CI: pending
