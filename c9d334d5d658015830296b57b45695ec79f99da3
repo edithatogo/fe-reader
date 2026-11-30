@@ -1,0 +1,5 @@
+Conductor-Track: track-CD-apple-official-apis-macos
+Conductor-Phase: CD0
+Conductor-Task: plan
+Validation: conductor_lifecycle_check.py
+CI: pending
