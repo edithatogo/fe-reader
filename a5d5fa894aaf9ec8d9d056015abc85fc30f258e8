@@ -1,0 +1,6 @@
+Conductor-Track: track-AC-optimization-linearization
+Conductor-Phase: AC3
+Conductor-Task: review-archive
+Review: conductor-review passed
+Validation: cargo clippy -- -D warnings + cargo test + conductor_lifecycle_check.py
+CI: pending
