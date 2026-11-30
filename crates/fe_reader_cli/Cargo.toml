@@ -24,10 +24,16 @@ fe_reader_metadata = { path = "../fe_reader_metadata" }
 fe_reader_prepress = { path = "../fe_reader_prepress" }
 fe_reader_accessibility = { path = "../fe_reader_accessibility" }
 fe_reader_pdf_model = { path = "../fe_reader_pdf_model" }
+<<<<<<< HEAD
 fe_reader_platform = { path = "../fe_reader_platform" }
 fe_reader_render = { path = "../fe_reader_render" }
 fe_reader_render_hayro = { path = "../fe_reader_render_hayro" }
 fe_reader_search = { path = "../fe_reader_search" }
+||||||| c255439
+=======
+fe_reader_render = { path = "../fe_reader_render" }
+fe_reader_search = { path = "../fe_reader_search" }
+>>>>>>> backup/local-pre-sync-20261129
 fe_reader_security = { path = "../fe_reader_security" }
 fe_reader_text = { path = "../fe_reader_text" }
 mimalloc = { workspace = true, optional = true }

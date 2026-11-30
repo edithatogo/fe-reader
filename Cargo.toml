@@ -8,32 +8,48 @@ members = [
   "crates/fe_reader_render_pdfium",
   "crates/fe_reader_render_gpu",
   "crates/fe_reader_metadata",
+<<<<<<< HEAD
   "crates/fe_reader_prepress",
   "crates/fe_reader_redaction",
   "crates/fe_reader_workflows",
   "crates/fe_reader_conversion",
   "crates/fe_reader_forms",
+||||||| c255439
+  "crates/fe_reader_redaction",
+  "crates/fe_reader_workflows",
+  "crates/fe_reader_conversion",
+  "crates/fe_reader_forms",
+=======
+>>>>>>> backup/local-pre-sync-20261129
   "crates/fe_reader_security",
   "crates/fe_reader_search",
   "crates/fe_reader_text",
-  "crates/fe_reader_compat",
-  "crates/fe_reader_updates",
-  "crates/fe_reader_observability",
-  "crates/fe_reader_ir",
   "crates/fe_reader_jobs",
   "crates/fe_reader_config",
+<<<<<<< HEAD
   "crates/fe_reader_accessibility",
   "crates/fe_reader_quality_dashboard",
   "crates/fe_reader_platform",
   "crates/fe_reader_storage",
   "crates/fe_reader_facade",
   "crates/fe_reader_desktop_bridge",
+||||||| c255439
+  "crates/fe_reader_accessibility",
+  "crates/fe_reader_quality_dashboard",
+=======
+>>>>>>> backup/local-pre-sync-20261129
   "crates/fe_reader_cli",
   "crates/fe_reader_uniffi",
   "crates/fe_reader_c_abi",
+<<<<<<< HEAD
   "crates/fe_reader_mcp",
   "crates/fe_reader_plugin_host",
   "crates/fe_reader_perf_benches",
+||||||| c255439
+  "crates/fe_reader_mcp",
+  "crates/fe_reader_plugin_host",
+=======
+>>>>>>> backup/local-pre-sync-20261129
   "crates/xtask"
 ]
 
@@ -50,14 +66,31 @@ serde_json = "1"
 uuid = { version = "1", features = ["v4", "serde"] }
 sha2 = "0.11"
 time = { version = "0.3", features = ["serde", "formatting"] }
+<<<<<<< HEAD
 tracing = "0.1"
+||||||| c255439
+tracing = "0.1"
+tokio = { version = "1.51.0", features = ["rt-multi-thread", "macros", "sync", "time"] }
+camino = "1.1.11"
+=======
+>>>>>>> backup/local-pre-sync-20261129
 
 # PDF engine and generation
+<<<<<<< HEAD
 lopdf = "0.47.0"
 pdfium-render = "0.9.1"
 hayro = "0.9.0"
+||||||| c255439
+lopdf = "0.40.0"
+pdf-writer = "0.14.0"
+pdfium-render = "0.9.1"
+=======
+lopdf = "0.40.0"
+hayro = "0.9.0"
+>>>>>>> backup/local-pre-sync-20261129
 
 # Bindings, automation, plugins
+<<<<<<< HEAD
 uniffi = "0.33.0"
 rmcp = "3.0.0"
 
@@ -83,6 +116,42 @@ proptest = "1.12"
 # Persistence & cryptographic provenance (adapters only)
 rusqlite = { version = "0.43", features = ["bundled"] }
 ed25519-dalek = "3.0"
+||||||| c255439
+uniffi = "0.31.1"
+rmcp = "1.6.0"
+wasmtime = "44.0.1"
+wasm-bindgen = "0.2.121"
+
+# Rendering/performance frontier lanes
+wgpu = "29.0.3"
+vello = "0.8.0"
+skia-safe = "0.93.1"
+
+# Deterministic search/text/i18n
+# Tantivy is the local full-text index candidate. Keep optional outside core.
+tantivy = "0.26.1"
+cosmic-text = "0.19.0"
+rustybuzz = "0.20.1"
+image = "0.25"
+
+# Platform/application integration helper crates. Keep in adapters only.
+keyring = "4.0.1"
+notify-rust = "4.17.0"
+zbus = "5.15.0"
+tauri-plugin-updater = "2.10.1"
+
+# Benchmarking/profiling
+criterion = "0.8.2"
+divan = "0.1.21"
+iai-callgrind = "0.16.1"
+pprof = { version = "0.15.0", features = ["flamegraph", "criterion"] }
+tracing-opentelemetry = "0.31" # optional diagnostics/export lane; disabled by default
+rayon = "1.12.0"
+dashmap = "6.1.0"
+mimalloc = "0.1.50"
+=======
+uniffi = "0.31.1"
+>>>>>>> backup/local-pre-sync-20261129
 
 [profile.dev]
 opt-level = 0

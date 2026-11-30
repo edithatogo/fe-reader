@@ -119,6 +119,7 @@ v9 parallelisation rules:
 - AL0 and AM0 are Wave 0 hardening tasks and should run before expanding product features.
 - AN can run immediately as a non-blocking scheduled/manual lane.
 - AO starts during Wave 4, but provenance and SBOM scripts can be scaffolded in Wave 0.
+<<<<<<< HEAD
 
 ## Native macOS UX refinement tracks
 
@@ -331,3 +332,11 @@ Evaluate an xtask-only maintained YAML parser replacement with typed `BudgetFile
 
 - [ ] **Track: Apple Platform Framework, API & ABI Parity Remediation**
 *Link: [./tracks/track-CG-apple-platform-abi-parity-remediation/](./tracks/track-CG-apple-platform-abi-parity-remediation/)*
+||||||| c255439
+=======
+
+## PR triage & remote sync track
+
+- [ ] **Track: PR Triage, Main Sync & Dependency Hygiene (2026-11-29)**
+*Link: [./tracks/pr_triage_and_main_sync_20261129/](./tracks/pr_triage_and_main_sync_20261129/)*
+>>>>>>> backup/local-pre-sync-20261129
