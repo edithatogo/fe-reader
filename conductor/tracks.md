@@ -296,3 +296,8 @@ Evaluate an xtask-only maintained YAML parser replacement with typed `BudgetFile
 
 - [x] **Track: macOS Multi-Target Bundle & Extensions**
 *Link: [./archive/track-CA-macos-multitarget-bundle-extensions/](./archive/track-CA-macos-multitarget-bundle-extensions/)*
+
+---
+
+- [x] **Track: PDF Optimisation & Linearisation (Track AC)**
+*Link: [./archive/track-AC-optimization-linearization/](./archive/track-AC-optimization-linearization/)*

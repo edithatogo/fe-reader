@@ -168,6 +168,14 @@ fn deduplicate_identical_streams(doc: &mut Document) -> u64 {
             {
                 key.extend_from_slice(filter);
             }
+            if let Some(subtype) = stream
+                .dict
+                .get(b"Subtype")
+                .ok()
+                .and_then(|o| o.as_name().ok())
+            {
+                key.extend_from_slice(subtype);
+            }
             if let Some(&canonical) = seen.get(&key) {
                 if canonical != id {
                     remap.insert(id, canonical);
