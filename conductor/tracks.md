@@ -324,5 +324,5 @@ Evaluate an xtask-only maintained YAML parser replacement with typed `BudgetFile
 
 ---
 
-- [ ] **Track: iOS & iPadOS Native App & Shared Apple Platform Parity**
+- [~] **Track: iOS & iPadOS Native App & Shared Apple Platform Parity**
 *Link: [./tracks/track-CF-ios-ipados-native-parity/](./tracks/track-CF-ios-ipados-native-parity/)*
