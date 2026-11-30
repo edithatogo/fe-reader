@@ -2,7 +2,15 @@
 
 ## Goal
 
-Incorporate the remaining macOS 27.2 SDK frameworks (document/UX, security/hardware tokens, frontier on-device AI, and beyond-frontier spatial/collaboration) plus a local Markdown source previewer aligned with `Track H`, `Track AA`, and `Track AF`—all gated by `AGENTS.md` local-first and `OperationIntent -> PatchPlan -> Verify -> AuditReceipt` rules.
+Incorporate the remaining macOS 27.2 SDK frameworks (document/UX, security/hardware tokens, frontier on-device AI, and beyond-frontier spatial/collaboration), unlock underutilized formats and capabilities in already-imported Apple frameworks, and add a local Markdown source previewer aligned with `Track H`, `Track AA`, and `Pack AF` (Source Pipelines)—all gated by `AGENTS.md` local-first, AI-governance, and `OperationIntent -> PatchPlan -> Verify -> AuditReceipt` rules.
+
+## Existing Imported Frameworks: Underutilized Formats & Capabilities
+- **`AppKit` (`NSAttributedString`):** Already imported; natively reads `.rtf`, `.rtfd`, `.doc`, `.docx` (`.officeOpenXML`), `.odt` (`.openDocumentText`), and `.webarchive` for direct preview and print/PDF conversion beyond plain text/HTML.
+- **`WebKit` (`WKWebView`):** Currently wraps non-HTML text in `<pre>`-style `white-space:pre-wrap`; can natively render `.md` (via lightweight HTML/CSS), `.webarchive`, and `.svg` with local asset loading via `loadFileURL(_:allowingReadAccessTo:)` before `createPDF`.
+- **`PDFKit` + `AppKit` (`NSImage` / `PDFPage(image:)`):** Can ingest single- and multi-page `.tiff`, `.heic`, `.png`, `.jpg`, `.webp`, and `.gif` directly into multi-page PDFs.
+- **`Vision`:** Currently uses `VNRecognizeTextRequest` only; also supports `VNDetectDocumentSegmentationRequest` (auto-crop/deskew photographed pages) and `VNDetectBarcodesRequest` (QR/barcode extraction).
+- **`NaturalLanguage` (`NLTagger`):** Supports local named-entity recognition (`nameType`: personal names, places, organizations) to suggest redaction candidates.
+- **`QuickLookUI` (`QLPreviewPanel`):** Currently previews only the active PDF URL; can preview source/office/3D attachments (`.md`, `.docx`, `.xlsx`, `.pptx`, `.usdz`, `.rtf`, `.csv`) inside Fe Reader.
 
 ## Framework Roles & Value
 
@@ -12,13 +20,13 @@ Incorporate the remaining macOS 27.2 SDK frameworks (document/UX, security/hardw
 - **ImageCaptureCore:** Direct USB/network flatbed and sheet-fed scanner ingestion for multi-page batch scanning into Fe Reader.
 - **TipKit (`_Intents_TipKit`):** Contextual onboarding hints for Touch ID redaction gates, Searchable PDF export, and Shortcuts.
 - **BackgroundTasks:** Power/thermal-aware offline batch OCR, indexing, and optimization (`Track AC`).
-- **WKWebView + Source Markdown Viewer:** Live `.md` source preview alongside one-click `WKWebView.createPDF` export (`Track AA` / `Track AF` source-linked authoring).
+- **WKWebView + Source Markdown Viewer:** Live `.md` source preview alongside one-click `WKWebView.createPDF` export (`Track H` / `Track AA` / `Pack AF` source-linked authoring).
 
 ### Security & Hardware Token Kits
 - **CryptoTokenKit & SecurityUI:** Smartcard / PIV / YubiKey hardware-token PDF signing (`TKToken`) extending `KeychainCmsSigner` + `/ByteRange`.
 - **LinkSecurity:** Pre-flight safety checks on external URLs embedded in untrusted PDFs before opening in a browser.
 
-### Frontier On-Device AI (Opt-In, Gated by `Track M` / `Track AH`)
+### Frontier On-Device AI (Opt-In, Gated by `Track AH` & `AGENTS.md`)
 - **`_CoreSpotlight_FoundationModels` & `_Vision_FoundationModels`:** Local semantic search and multi-page document/figure Q&A without cloud uploads.
 - **VisualIntelligence:** On-device entity/diagram understanding for embedded PDF figures.
 - **CoreAI / CoreML / MLCompute:** Quantized local layout, table, and formula extraction models.
