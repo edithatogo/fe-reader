@@ -228,6 +228,49 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Append an incremental signature placeholder and emit ByteRange + signed bytes hex.
+    SignPrepare {
+        /// Input PDF path.
+        path: String,
+        /// Output prepared PDF path.
+        #[arg(long = "out")]
+        output: String,
+        /// Signer display name.
+        #[arg(long)]
+        signer: String,
+        /// Optional signing reason.
+        #[arg(long)]
+        reason: Option<String>,
+        /// Reserved `/Contents` byte capacity.
+        #[arg(long, default_value_t = 4096)]
+        reserve_bytes: usize,
+        /// Explicit approval token.
+        #[arg(long)]
+        approval_token: String,
+        /// Emit JSON output.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Finalize a prepared PDF signature with DER CMS/PKCS#7 hex bytes.
+    SignFinalize {
+        /// Prepared PDF path from `sign-prepare`.
+        path: String,
+        /// Final signed PDF path.
+        #[arg(long = "out")]
+        output: String,
+        /// Comma-separated ByteRange `0,len1,off2,len2`.
+        #[arg(long)]
+        byte_range: String,
+        /// Hex-encoded DER CMS/PKCS#7 bytes.
+        #[arg(long)]
+        cms_hex: String,
+        /// Explicit approval token.
+        #[arg(long)]
+        approval_token: String,
+        /// Emit JSON output.
+        #[arg(long)]
+        json: bool,
+    },
     /// Extract a named embedded file attachment safely to a target directory.
     ExtractAttachment {
         /// Path to a PDF file.
@@ -1298,6 +1341,78 @@ fn run_cli() -> Result<()> {
                         sig.byte_range_covers_file_end
                     );
                 }
+            }
+        }
+        Command::SignPrepare {
+            path,
+            output,
+            signer,
+            reason,
+            reserve_bytes,
+            approval_token,
+            json,
+        } => {
+            if approval_token.trim().is_empty() {
+                bail!("approval_token is required");
+            }
+            let input = std::fs::read(&path)?;
+            let prep = fe_reader_pdf_model::prepare_signature_placeholder_bytes(
+                &input,
+                &signer,
+                reason.as_deref(),
+                reserve_bytes,
+            )?;
+            std::fs::write(&output, &prep.prepared_bytes)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&prep)?);
+            } else {
+                println!("prepared={output} byte_range={:?}", prep.byte_range);
+            }
+        }
+        Command::SignFinalize {
+            path,
+            output,
+            byte_range,
+            cms_hex,
+            approval_token,
+            json,
+        } => {
+            if approval_token.trim().is_empty() {
+                bail!("approval_token is required");
+            }
+            let parts: Vec<u64> = byte_range
+                .split(',')
+                .map(|s| s.trim().parse::<u64>())
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            if parts.len() != 4 {
+                bail!("--byte-range must be 4 comma-separated integers");
+            }
+            let cms_der = (0..cms_hex.len())
+                .step_by(2)
+                .map(|i| u8::from_str_radix(cms_hex.get(i..i + 2).unwrap_or("zz"), 16))
+                .collect::<std::result::Result<Vec<u8>, _>>()?;
+            let prepared = std::fs::read(&path)?;
+            let signed = fe_reader_pdf_model::finalize_signature_bytes(
+                &prepared,
+                [parts[0], parts[1], parts[2], parts[3]],
+                &cms_der,
+            )?;
+            let mut tmp = PathBuf::from(&output).into_os_string();
+            tmp.push(format!(".{}.fe-tmp", std::process::id()));
+            let tmp_path = PathBuf::from(&tmp);
+            std::fs::write(&tmp_path, &signed)?;
+            if let Err(err) = std::fs::rename(&tmp_path, &output) {
+                let _ = std::fs::remove_file(&tmp_path);
+                return Err(err.into());
+            }
+            let report = fe_reader_pdf_model::inspect_signatures_bytes(&signed)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                println!(
+                    "signed={output} signatures={} intact={}",
+                    report.signature_count, report.all_byte_ranges_intact
+                );
             }
         }
         Command::ExtractAttachment {
