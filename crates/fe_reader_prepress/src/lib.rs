@@ -77,6 +77,36 @@ pub struct PageBoxFinding {
     pub art_box: Option<[f64; 4]>,
 }
 
+/// One deterministic structural check for PDF/A, PDF/UA, PDF/X, or PDF 2.0 readiness.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StandardsCheckItem {
+    /// Standard family (`PDF/A`, `PDF/UA`, `PDF/X`, `PDF 2.0`).
+    pub standard: String,
+    /// Short check name.
+    pub check: String,
+    /// True when the structural prerequisite is satisfied.
+    pub passed: bool,
+    /// Human-readable detail.
+    pub detail: String,
+}
+
+/// Deterministic structural preflight summary (non-certifying without external oracle).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StandardsPreflightSummary {
+    /// Declared PDF version.
+    pub pdf_version: String,
+    /// True when structural PDF/A prerequisites (output intent + all fonts embedded) are met.
+    pub pdfa_ready: bool,
+    /// True when structural PDF/UA prerequisites (tagged + StructTreeRoot + Lang) are met.
+    pub pdfua_ready: bool,
+    /// True when structural PDF/X prerequisites (output intent + TrimBox/BleedBox + embedded fonts) are met.
+    pub pdfx_ready: bool,
+    /// True when header version is `2.0`.
+    pub is_pdf2: bool,
+    /// Individual structural checks.
+    pub checks: Vec<StandardsCheckItem>,
+}
+
 /// Report emitted by preflight adapters.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PrepressReport {
@@ -92,6 +122,9 @@ pub struct PrepressReport {
     pub page_box_findings: Vec<PageBoxFinding>,
     /// Adapter and toolchain notes gathered while building the report.
     pub adapter_notes: Vec<String>,
+    /// Deterministic structural standards preflight summary.
+    #[serde(default)]
+    pub standards: Option<StandardsPreflightSummary>,
 }
 
 impl PrepressReport {
@@ -125,6 +158,7 @@ impl PrepressReport {
                 art_box: None,
             }],
             adapter_notes: Vec::new(),
+            standards: None,
         }
     }
 
@@ -151,7 +185,7 @@ impl PrepressReport {
     }
 
     fn from_raw_facts(document_id: String, raw: fe_reader_pdf_model::PdfPrepressRawFacts) -> Self {
-        let output_intents = raw
+        let output_intents: Vec<OutputIntentSummary> = raw
             .output_intents
             .into_iter()
             .map(|oi| OutputIntentSummary {
@@ -181,7 +215,7 @@ impl PrepressReport {
             })
             .collect();
 
-        let font_findings = raw
+        let font_findings: Vec<FontFinding> = raw
             .fonts
             .into_iter()
             .map(|f| FontFinding {
@@ -194,7 +228,7 @@ impl PrepressReport {
             })
             .collect();
 
-        let page_box_findings = raw
+        let page_box_findings: Vec<PageBoxFinding> = raw
             .page_boxes
             .into_iter()
             .map(|b| PageBoxFinding {
@@ -207,6 +241,52 @@ impl PrepressReport {
             })
             .collect();
 
+        let all_fonts_embedded = font_findings.iter().all(|f| f.embedded);
+        let has_output_intent = !output_intents.is_empty();
+        let has_print_boxes = page_box_findings
+            .iter()
+            .all(|b| b.trim_box.is_some() || b.bleed_box.is_some());
+        let pdfa_ready = has_output_intent && all_fonts_embedded;
+        let pdfua_ready = raw.is_tagged && raw.has_struct_tree && raw.has_lang;
+        let pdfx_ready = has_output_intent && all_fonts_embedded && has_print_boxes;
+        let is_pdf2 = raw.pdf_version.starts_with("2.");
+
+        let checks = vec![
+            StandardsCheckItem {
+                standard: "PDF/A".into(),
+                check: "OutputIntent & Embedded Fonts".into(),
+                passed: pdfa_ready,
+                detail: format!(
+                    "output_intents={}, all_fonts_embedded={all_fonts_embedded}",
+                    output_intents.len()
+                ),
+            },
+            StandardsCheckItem {
+                standard: "PDF/UA".into(),
+                check: "Marked, StructTreeRoot & Lang".into(),
+                passed: pdfua_ready,
+                detail: format!(
+                    "marked={}, struct_tree={}, lang={}",
+                    raw.is_tagged, raw.has_struct_tree, raw.has_lang
+                ),
+            },
+            StandardsCheckItem {
+                standard: "PDF/X".into(),
+                check: "OutputIntent, Embedded Fonts & Trim/Bleed Boxes".into(),
+                passed: pdfx_ready,
+                detail: format!(
+                    "output_intents={}, print_boxes={has_print_boxes}",
+                    output_intents.len()
+                ),
+            },
+            StandardsCheckItem {
+                standard: "PDF 2.0".into(),
+                check: "Header Version 2.0".into(),
+                passed: is_pdf2,
+                detail: format!("version={}", raw.pdf_version),
+            },
+        ];
+
         Self {
             document_id,
             output_intents,
@@ -214,6 +294,14 @@ impl PrepressReport {
             font_findings,
             page_box_findings,
             adapter_notes: vec!["lopdf/fe_reader_pdf_model direct inspection".to_string()],
+            standards: Some(StandardsPreflightSummary {
+                pdf_version: raw.pdf_version,
+                pdfa_ready,
+                pdfua_ready,
+                pdfx_ready,
+                is_pdf2,
+                checks,
+            }),
         }
     }
 
@@ -317,6 +405,7 @@ impl PrepressReport {
             } else {
                 Vec::new()
             },
+            standards: None,
         }
     }
 

@@ -228,6 +228,31 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Extract a named embedded file attachment safely to a target directory.
+    ExtractAttachment {
+        /// Path to a PDF file.
+        path: String,
+        /// Attachment name from `/EmbeddedFiles`.
+        #[arg(long)]
+        name: String,
+        /// Output directory path.
+        #[arg(long = "out-dir")]
+        out_dir: String,
+        /// Explicit approval token required to extract an embedded file.
+        #[arg(long)]
+        approval_token: String,
+        /// Emit JSON output.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Inspect AcroForm fields without mutating the PDF.
+    FormFields {
+        /// Path to a PDF file.
+        path: String,
+        /// Emit JSON output.
+        #[arg(long)]
+        json: bool,
+    },
     /// Apply an approved page-organization operation (rotate, delete, or reorder) to a new output file.
     PageOps {
         /// Input PDF path.
@@ -447,6 +472,18 @@ enum LabCommand {
 }
 
 fn main() -> Result<()> {
+    let handle = std::thread::Builder::new()
+        .name("fe-reader-main".to_string())
+        .stack_size(8 * 1024 * 1024)
+        .spawn(run_cli)
+        .map_err(|e| anyhow::anyhow!("failed to spawn CLI thread: {e}"))?;
+    match handle.join() {
+        Ok(res) => res,
+        Err(_) => bail!("fe-reader CLI thread panicked"),
+    }
+}
+
+fn run_cli() -> Result<()> {
     let cli = Cli::parse();
     match cli.command {
         Command::Doctor => {
@@ -1255,6 +1292,40 @@ fn main() -> Result<()> {
                         sig.byte_range_covers_file_end
                     );
                 }
+            }
+        }
+        Command::ExtractAttachment {
+            path,
+            name,
+            out_dir,
+            approval_token,
+            json,
+        } => {
+            if approval_token.trim().is_empty() {
+                bail!("approval_token is required to extract embedded files");
+            }
+            let receipt =
+                fe_reader_pdf_model::extract_embedded_file_path(&path, &name, Path::new(&out_dir))?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&receipt)?);
+            } else {
+                println!(
+                    "extracted={} path={} bytes={}",
+                    receipt.safe_filename, receipt.output_path, receipt.size_bytes
+                );
+            }
+        }
+        Command::FormFields { path, json } => {
+            let report = fe_reader_pdf_model::inspect_acroform_fields_path(&path)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                println!(
+                    "has_acroform={} has_xfa={} fields={}",
+                    report.has_acroform,
+                    report.has_xfa,
+                    report.fields.len()
+                );
             }
         }
         Command::PageOps {

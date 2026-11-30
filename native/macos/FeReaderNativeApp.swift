@@ -302,6 +302,46 @@ struct VerifiedSignatureDisplay: Identifiable {
     let cmsStatus: String
 }
 
+struct AcroFormFieldReport: Codable, Identifiable {
+    var id: String { name }
+    let name: String
+    let field_type: String
+    let value: String?
+    let read_only: Bool
+    let required: Bool
+}
+
+struct AcroFormReport: Codable {
+    let has_acroform: Bool
+    let has_xfa: Bool
+    let fields: [AcroFormFieldReport]
+}
+
+struct StandardsCheckItemReport: Codable, Identifiable {
+    var id: String { standard + "-" + check }
+    let standard: String
+    let check: String
+    let passed: Bool
+    let detail: String
+}
+
+struct StandardsPreflightSummaryReport: Codable {
+    let pdf_version: String
+    let pdfa_ready: Bool
+    let pdfua_ready: Bool
+    let pdfx_ready: Bool
+    let is_pdf2: Bool
+    let checks: [StandardsCheckItemReport]
+}
+
+struct PrepressReportDetail: Codable {
+    let standards: StandardsPreflightSummaryReport?
+}
+
+struct PrepressCliOutput: Codable {
+    let report: PrepressReportDetail
+}
+
 @MainActor
 final class AppState: ObservableObject {
     @Published var selectedSidebar: SidebarItem? = .reader
@@ -320,6 +360,11 @@ final class AppState: ObservableObject {
     @Published var outlineReport: OutlineAndAttachmentsReport?
     @Published var signaturesDisplay: [VerifiedSignatureDisplay] = []
     @Published var signaturesChecked: Bool = false
+    @Published var acroFormFields: [AcroFormFieldReport] = []
+    @Published var formFieldEdits: [String: String] = [:]
+    @Published var flattenFormOnSave: Bool = false
+    @Published var formsChecked: Bool = false
+    @Published var standardsSummary: StandardsPreflightSummaryReport?
     @Published var ocrText: String = ""
     @Published var saveInPlace: Bool = false
     @Published var requireBiometricForHighRisk: Bool = true
@@ -397,6 +442,10 @@ final class AppState: ObservableObject {
         outlineReport = nil
         signaturesDisplay = []
         signaturesChecked = false
+        acroFormFields = []
+        formFieldEdits = [:]
+        formsChecked = false
+        standardsSummary = nil
         ocrText = ""
         detectedEntities = []
         aiSummaryText = ""
@@ -652,7 +701,96 @@ final class AppState: ObservableObject {
     var activeWebExporter: (WKWebView, WebKitPdfExporter)?
 
     func inspectPrepress() {
-        runCli(title: "Prepress", args: { path in ["prepress", path, "--json"] })
+        guard let path = document.fileURL?.path else { return }
+        cliTitle = "Prepress & Standards"
+        cliOutput = "Running prepress & PDF/A·UA·X·2.0 structural checks…"
+        Task.detached {
+            let result = NativeCliAdapter.run(arguments: ["prepress", path, "--json"])
+            let decoded = result.stdout.data(using: .utf8).flatMap {
+                try? JSONDecoder().decode(PrepressCliOutput.self, from: $0)
+            }
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.standardsSummary = decoded?.report.standards
+                self.cliOutput = result.exitCode == 0 ? result.stdout : result.stderr
+            }
+        }
+    }
+
+    func inspectFormFields() {
+        guard let path = document.fileURL?.path else { return }
+        cliTitle = "AcroForm Fields"
+        cliOutput = "Inspecting AcroForm fields…"
+        Task.detached {
+            let result = NativeCliAdapter.run(arguments: ["form-fields", path, "--json"])
+            let decoded = result.stdout.data(using: .utf8).flatMap {
+                try? JSONDecoder().decode(AcroFormReport.self, from: $0)
+            }
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                let fields = decoded?.fields ?? []
+                self.acroFormFields = fields
+                self.formFieldEdits = Dictionary(
+                    uniqueKeysWithValues: fields.map { ($0.name, $0.value ?? "") }
+                )
+                self.formsChecked = true
+                self.cliOutput = result.exitCode == 0 ? result.stdout : result.stderr
+                self.statusText = "Forms: \(fields.count) field(s)"
+            }
+        }
+    }
+
+    func saveFilledForm() {
+        let updates = acroFormFields.compactMap { field -> (String, String)? in
+            guard !field.read_only else { return nil }
+            let val = formFieldEdits[field.name] ?? ""
+            return (field.name, val)
+        }
+        guard !updates.isEmpty else { return }
+        let flatten = flattenFormOnSave
+        runApprovedMutation(
+            title: flatten ? "Fill & Flatten Form" : "Fill Form",
+            suggestedSuffix: "-filled.pdf"
+        ) { inputPath, outputPath in
+            var args = ["form-fill", inputPath, "--output", outputPath]
+            for (k, v) in updates {
+                args.append(contentsOf: ["--field", "\(k)=\(v)"])
+            }
+            if flatten {
+                args.append("--flatten")
+            }
+            args.append(contentsOf: ["--approval-token", "macos-ui-approved", "--json"])
+            return args
+        }
+    }
+
+    func extractAttachment(named name: String) {
+        guard let path = document.fileURL?.path else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.title = "Extract '\(name)' to Folder"
+        guard panel.runModal() == .OK, let dirURL = panel.url else { return }
+        let outDir = dirURL.path
+        cliTitle = "Extract Attachment"
+        cliOutput = "Extracting \(name)…"
+        Task.detached {
+            let result = NativeCliAdapter.run(arguments: [
+                "extract-attachment", path,
+                "--name", name,
+                "--out-dir", outDir,
+                "--approval-token", "macos-ui-approved",
+                "--json"
+            ])
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.cliOutput = result.exitCode == 0 ? result.stdout : result.stderr
+                if result.exitCode == 0 {
+                    self.statusText = "Extracted \(name) to \(dirURL.lastPathComponent)"
+                }
+            }
+        }
     }
 
     func inspectSignatures() {
@@ -1261,6 +1399,7 @@ struct InspectorPanel: View {
                 HStack {
                     Button("Prepress") { appState.inspectPrepress() }
                     Button("Signatures") { appState.inspectSignatures() }
+                    Button("Forms") { appState.inspectFormFields() }
                     Button("Plan Scrub") { appState.planMetadataScrub() }
                 }
                 .disabled(appState.document.phase != .open)
@@ -1395,6 +1534,49 @@ struct InspectorPanel: View {
                 }
             }
 
+            if let std = appState.standardsSummary {
+                Section("Standards Preflight (v\(std.pdf_version))") {
+                    ForEach(std.checks) { item in
+                        HStack {
+                            Image(systemName: item.passed ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                                .foregroundStyle(item.passed ? .green : .orange)
+                            VStack(alignment: .leading) {
+                                Text("\(item.standard): \(item.check)")
+                                    .font(.caption.bold())
+                                Text(item.detail)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+
+            if appState.formsChecked {
+                Section("AcroForm Fields (\(appState.acroFormFields.count))") {
+                    if appState.acroFormFields.isEmpty {
+                        Text("No AcroForm fields found.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(appState.acroFormFields) { field in
+                            HStack {
+                                Text(field.name)
+                                    .font(.caption)
+                                TextField("Value", text: Binding(
+                                    get: { appState.formFieldEdits[field.name] ?? "" },
+                                    set: { appState.formFieldEdits[field.name] = $0 }
+                                ))
+                                .disabled(field.read_only)
+                            }
+                        }
+                        Toggle("Flatten form on save", isOn: $appState.flattenFormOnSave)
+                            .font(.caption)
+                        Button("Save Filled Form…") { appState.saveFilledForm() }
+                    }
+                }
+            }
+
             if let outline = appState.outlineReport, (!outline.outlines.isEmpty || !outline.attachments.isEmpty) {
                 Section("Bookmarks & Attachments") {
                     ForEach(outline.outlines) { item in
@@ -1415,7 +1597,13 @@ struct InspectorPanel: View {
                         .buttonStyle(.plain)
                     }
                     ForEach(outline.attachments) { file in
-                        LabeledContent("Attachment", value: file.name)
+                        HStack {
+                            LabeledContent("Attachment", value: file.name)
+                            Button("Extract…") {
+                                appState.extractAttachment(named: file.name)
+                            }
+                            .font(.caption)
+                        }
                     }
                 }
             }
