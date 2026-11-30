@@ -1,0 +1,6 @@
+Conductor-Track: track-CA-macos-multitarget-bundle-extensions
+Conductor-Phase: CA2
+Conductor-Task: CA2.3
+Review: conductor-review passed
+Validation: swift build --build-system native + conductor_lifecycle_check.py
+CI: pending
