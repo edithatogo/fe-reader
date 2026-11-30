@@ -1,0 +1,6 @@
+Conductor-Track: track-CB-signed-documents-macos
+Conductor-Phase: CB2
+Conductor-Task: CB2.3
+Review: conductor-review passed
+Validation: cargo clippy -- -D warnings + cargo test + swiftc + conductor_lifecycle_check.py
+CI: pending
