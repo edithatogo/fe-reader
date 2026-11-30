@@ -472,6 +472,18 @@ enum LabCommand {
 }
 
 fn main() -> Result<()> {
+    let handle = std::thread::Builder::new()
+        .name("fe-reader-main".to_string())
+        .stack_size(8 * 1024 * 1024)
+        .spawn(run_cli)
+        .map_err(|e| anyhow::anyhow!("failed to spawn CLI thread: {e}"))?;
+    match handle.join() {
+        Ok(res) => res,
+        Err(_) => bail!("fe-reader CLI thread panicked"),
+    }
+}
+
+fn run_cli() -> Result<()> {
     let cli = Cli::parse();
     match cli.command {
         Command::Doctor => {
