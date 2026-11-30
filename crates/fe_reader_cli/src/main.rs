@@ -321,6 +321,32 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Inspect or apply PDF size optimisation and emit an optimisation receipt.
+    Optimize {
+        /// Input PDF path.
+        path: String,
+        /// Inspect optimisation opportunities without writing an output file.
+        #[arg(long)]
+        inspect: bool,
+        /// Optimisation level: inspect-only, safe-rewrite, size-optimise, aggressive, web-delivery-linearized.
+        #[arg(long, default_value = "size-optimise")]
+        level: String,
+        /// Output PDF path (required unless --inspect is set).
+        #[arg(long = "out", alias = "output")]
+        output: Option<String>,
+        /// Acknowledge and allow invalidating existing digital signatures.
+        #[arg(long)]
+        allow_signature_invalidation: bool,
+        /// Explicit approval token required for mutating levels.
+        #[arg(long, default_value = "")]
+        approval_token: String,
+        /// Optional 64-hex Ed25519 secret key used to sign the receipt envelope.
+        #[arg(long)]
+        sign_key_hex: Option<String>,
+        /// Emit JSON output.
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -1363,6 +1389,70 @@ fn main() -> Result<()> {
                 println!("{}", serde_json::to_string_pretty(&res)?);
             } else {
                 println!("{}", res.summary);
+            }
+        }
+        Command::Optimize {
+            path,
+            inspect,
+            level,
+            output,
+            allow_signature_invalidation,
+            approval_token,
+            sign_key_hex,
+            json,
+        } => {
+            let summary = WorkflowFacade::inspect(&path)?;
+            let parsed_level = if inspect {
+                fe_reader_pdf_model::OptimisationLevel::InspectOnly
+            } else {
+                match level.as_str() {
+                    "inspect-only" | "inspect_only" => {
+                        fe_reader_pdf_model::OptimisationLevel::InspectOnly
+                    }
+                    "safe-rewrite" | "safe_rewrite" => {
+                        fe_reader_pdf_model::OptimisationLevel::SafeRewrite
+                    }
+                    "size-optimise" | "size_optimise" | "size-optimize" => {
+                        fe_reader_pdf_model::OptimisationLevel::SizeOptimise
+                    }
+                    "aggressive" => fe_reader_pdf_model::OptimisationLevel::Aggressive,
+                    "web-delivery-linearized" | "web_delivery_linearized" | "linearize" => {
+                        fe_reader_pdf_model::OptimisationLevel::WebDeliveryLinearized
+                    }
+                    other => bail!("unknown optimization level: {other}"),
+                }
+            };
+            let output_path = if parsed_level == fe_reader_pdf_model::OptimisationLevel::InspectOnly
+            {
+                PathBuf::from(&path)
+            } else {
+                PathBuf::from(output.ok_or_else(|| {
+                    anyhow::anyhow!("--out <path> is required for mutating optimization")
+                })?)
+            };
+            let sign_key_bytes = parse_sign_key_hex(sign_key_hex)?;
+            let res = WorkflowFacade::optimize_pdf(fe_reader_facade::FacadeOptimizeRequest {
+                source: OperationSource::Cli,
+                input_path: PathBuf::from(&path),
+                output_path,
+                expected_sha256_hex: summary.fingerprint.sha256_hex,
+                plan_id: "cli-optimize".into(),
+                approval_token,
+                level: parsed_level,
+                preserve_signatures: !allow_signature_invalidation,
+                preserve_metadata: true,
+                sign_key_bytes,
+            })?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&res)?);
+            } else {
+                println!(
+                    "bytes_before={} bytes_after={} objects_removed={} streams_deduplicated={}",
+                    res.optimization_receipt.bytes_before,
+                    res.optimization_receipt.bytes_after,
+                    res.optimization_receipt.objects_removed,
+                    res.optimization_receipt.streams_deduplicated
+                );
             }
         }
     }
