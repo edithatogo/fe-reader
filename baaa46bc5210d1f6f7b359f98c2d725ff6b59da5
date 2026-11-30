@@ -1,0 +1,6 @@
+Conductor-Track: track-CD-apple-official-apis-macos
+Conductor-Phase: CD4
+Conductor-Task: parity-sync
+Review: conductor-review passed
+Validation: pdf_parity_registry_check.py + pdf_baseline_parity_check.py + conductor_lifecycle_check.py
+CI: pending
