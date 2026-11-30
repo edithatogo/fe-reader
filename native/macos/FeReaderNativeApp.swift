@@ -393,6 +393,13 @@ final class AppState: ObservableObject {
         document.searchResults = []
         document.fitMode = .fitWidth
         document.phase = .open
+        securityReport = nil
+        outlineReport = nil
+        signaturesDisplay = []
+        signaturesChecked = false
+        ocrText = ""
+        detectedEntities = []
+        aiSummaryText = ""
         selectedSidebar = .reader
         statusText = "\(url.lastPathComponent) • \(pdf.pageCount) page\(pdf.pageCount == 1 ? "" : "s")"
 

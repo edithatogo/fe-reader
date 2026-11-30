@@ -70,6 +70,32 @@ fn parse_byte_range(dict: &Dictionary) -> Option<[u64; 4]> {
     Some([v[0], v[1], v[2], v[3]])
 }
 
+fn trim_der_cms_padding(bytes: &[u8]) -> &[u8] {
+    if bytes.len() < 2 || bytes[0] != 0x30 {
+        return bytes;
+    }
+    let len_byte = bytes[1];
+    let (header_len, content_len) = if len_byte < 0x80 {
+        (2usize, len_byte as usize)
+    } else {
+        let num_len_bytes = (len_byte & 0x7f) as usize;
+        if num_len_bytes == 0 || num_len_bytes > 4 || bytes.len() < 2 + num_len_bytes {
+            return bytes;
+        }
+        let mut len = 0usize;
+        for &b in &bytes[2..2 + num_len_bytes] {
+            len = (len << 8) | (b as usize);
+        }
+        (2 + num_len_bytes, len)
+    };
+    let total = header_len.saturating_add(content_len);
+    if total <= bytes.len() && total > 0 {
+        &bytes[..total]
+    } else {
+        bytes
+    }
+}
+
 fn to_hex(bytes: &[u8]) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut out = String::with_capacity(bytes.len() * 2);
@@ -144,6 +170,7 @@ pub fn inspect_signatures_bytes(bytes: &[u8]) -> Result<PdfSignaturesReport, FeE
             .get(b"Contents")
             .ok()
             .and_then(|o| o.as_str().ok())
+            .map(trim_der_cms_padding)
             .map(to_hex);
 
         signatures.push(PdfSignatureField {
