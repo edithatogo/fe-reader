@@ -128,7 +128,7 @@ cat >"$PLIST_PATH" <<EOF
   <key>CFBundleVersion</key>
   <string>1</string>
   <key>LSMinimumSystemVersion</key>
-  <string>13.0</string>
+  <string>14.0</string>
   <key>NSHighResolutionCapable</key>
   <true/>
   <key>NSPrincipalClass</key>
@@ -147,9 +147,11 @@ if [[ "$VERIFY" -eq 1 ]]; then
 fi
 
 if [[ "$VERIFY" -eq 1 ]]; then
-  "$EXECUTABLE_PATH" "${app_args[@]}" &
-else
   open -n "$APP_BUNDLE" --args "${app_args[@]}"
+elif [[ ${#app_args[@]} -gt 0 ]]; then
+  open -n "$APP_BUNDLE" --args "${app_args[@]}"
+else
+  open -n "$APP_BUNDLE"
 fi
 
 if [[ "$VERIFY" -eq 1 ]]; then
