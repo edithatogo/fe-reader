@@ -25,7 +25,7 @@ jobs:
           python-version: "3.x"
       - run: python3 -m pip install -r requirements-ci.txt
       - name: Install pinned Rust security tools (no application dependencies)
-        uses: taiki-e/install-action@86f7a0ffb25f40114606501a311ebcfaf882ea32 # v2.88.0 ALLOW_VERSION_TAGS_DURING_BOOTSTRAP
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.88.0 ALLOW_VERSION_TAGS_DURING_BOOTSTRAP
         with:
           tool: |
             cargo-deny@0.20.2
