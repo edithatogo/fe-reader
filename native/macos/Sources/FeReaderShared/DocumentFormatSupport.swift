@@ -204,3 +204,36 @@ public enum MarkdownHtmlRenderer {
         return regex.stringByReplacingMatches(in: text, range: range, withTemplate: template)
     }
 }
+
+public enum LinkSafetyStatus: String, Sendable, Equatable {
+    case safeHttps
+    case cautionHttp
+    case suspiciousScheme
+    case suspiciousHost
+}
+
+public enum LinkSafetyInspector {
+    public static func evaluate(urlString: String) -> LinkSafetyStatus {
+        let trimmed = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: trimmed), let scheme = url.scheme?.lowercased() else {
+            return .suspiciousScheme
+        }
+        if scheme == "https" {
+            let host = url.host?.lowercased() ?? ""
+            if host.isEmpty || host.contains("xn--") || isIPv4Literal(host) {
+                return .suspiciousHost
+            }
+            return .safeHttps
+        }
+        if scheme == "http" {
+            return .cautionHttp
+        }
+        return .suspiciousScheme
+    }
+
+    private static func isIPv4Literal(_ host: String) -> Bool {
+        let parts = host.split(separator: ".")
+        guard parts.count == 4 else { return false }
+        return parts.allSatisfy { Int($0).map { (0...255).contains($0) } ?? false }
+    }
+}
