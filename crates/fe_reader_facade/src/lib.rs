@@ -639,6 +639,7 @@ impl WorkflowFacade {
                 contents: request.contents,
                 rect: request.rect,
                 write_mode: request.write_mode,
+                paper_markup: request.paper_markup,
             },
         )
         .map_err(|e| FacadeError::Failed(e.to_string()))?;
@@ -806,6 +807,8 @@ pub struct FacadeAnnotationApplyRequest {
     pub rect: [f64; 4],
     /// Persistence strategy.
     pub write_mode: WriteMode,
+    /// Optional PaperKit markup payload preserved on the annotation.
+    pub paper_markup: Option<Vec<u8>>,
     /// Optional 32-byte Ed25519 key for signing the receipt envelope.
     pub sign_key_bytes: Option<[u8; 32]>,
 }

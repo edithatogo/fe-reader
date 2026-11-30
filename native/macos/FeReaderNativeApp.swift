@@ -454,7 +454,7 @@ final class AppState: ObservableObject {
     @Published var cliTitle: String = "Diagnostics"
     @Published var cliOutput: String = "Open a PDF to run local CLI inspection, accessibility audit, or plan-only workflows."
     @Published var statusText: String = "Ready"
-    @Published var cliAvailable: Bool = NativeCliAdapter.executableURL() != nil
+    @Published var cliAvailable: Bool = NativeCliAdapter.executableURL() != nil || InProcessAbiBridge.isAvailable()
     @Published var isDropTargeted: Bool = false
     @Published var annotationText: String = ""
     @Published var redactionTerm: String = ""
@@ -478,6 +478,8 @@ final class AppState: ObservableObject {
     @Published var enableLocalAISummary: Bool = false
     @Published var showTranslationSheet: Bool = false
     @Published var showPencilKitMarkup: Bool = false
+    @Published var showPaperMarkup: Bool = false
+    @Published var paperMarkupReceipt: String = ""
     @Published var showMarkdownPreview: Bool = false
     @Published var markdownPreviewURL: URL?
     @Published var markdownPreviewHTML: String = ""
@@ -671,25 +673,23 @@ final class AppState: ObservableObject {
     }
 
     func inspectDocument() {
-        runCli(title: "Inspect", args: { path in ["inspect", path, "--json"] })
+        runReadOnlyCommand(title: "Inspect", command: .inspect)
     }
 
     func inspectMetadata() {
-        runCli(title: "Metadata", args: { path in ["metadata", path, "--json"] })
+        runReadOnlyCommand(title: "Metadata", command: .metadata)
     }
 
     func validateDocument() {
-        runCli(title: "Lab Validate", args: { path in ["lab", "inspect", path, "--json"] })
+        runReadOnlyCommand(title: "Lab Validate", command: .labInspect)
     }
 
     func auditAccessibility() {
-        runCli(title: "Accessibility", args: { path in ["accessibility", path, "--json"] })
+        runReadOnlyCommand(title: "Accessibility", command: .accessibility)
     }
 
     func planMetadataScrub() {
-        runCli(title: "Metadata Scrub (Plan-Only)", args: { path in
-            ["metadata-scrub", path, "--profile", "clean-share", "--plan-only", "--json"]
-        })
+        runReadOnlyCommand(title: "Metadata Scrub (Plan-Only)", command: .metadataScrubPlan)
     }
 
     func scanSecurityAndActiveContent() {
@@ -1196,6 +1196,76 @@ final class AppState: ObservableObject {
                 "--approval-token", "macos-ui-approved",
                 "--json"
             ]
+        }
+    }
+
+    func commitPaperMarkup(markupData: Data, bounds: CGRect, callout: String) {
+        guard let url = document.fileURL else { return }
+        let plan: MarkupPatchPlan
+        do {
+            plan = try MarkupPatchPlan.draft(
+                documentPath: url.path,
+                pageIndex: document.currentPageIndex,
+                rect: MarkupRect(
+                    x1: Double(bounds.minX),
+                    y1: Double(bounds.minY),
+                    x2: Double(bounds.maxX),
+                    y2: Double(bounds.maxY)
+                ),
+                contents: callout,
+                markupData: markupData
+            )
+        } catch {
+            statusText = "PaperKit plan rejected: \(error)"
+            return
+        }
+
+        let alert = NSAlert()
+        alert.messageText = "Commit PaperKit Markup?"
+        alert.informativeText = """
+        Plan \(plan.planId)
+        The markup is reviewed before apply. A new PDF copy is created and an audit receipt is \
+        verified before the result is opened.
+        """
+        alert.addButton(withTitle: "Commit Plan")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+        let outputURL = url.deletingLastPathComponent()
+            .appendingPathComponent("\(url.deletingPathExtension().lastPathComponent)-markup-\(Int(Date().timeIntervalSince1970)).pdf")
+        cliTitle = "PaperKit Markup"
+        cliOutput = "Applying approved plan \(plan.planId)…"
+        statusText = "Applying PaperKit markup through PatchPlan -> Apply -> Verify -> AuditReceipt…"
+        Task.detached {
+            do {
+                let commit = try MarkupCommitCoordinator.commit(
+                    plan: plan,
+                    outputPath: outputURL.path,
+                    approvalToken: plan.planId,
+                    markupData: markupData,
+                    runner: { arguments in
+                        let result = NativeCliAdapter.run(arguments: arguments)
+                        return MarkupCommandResult(
+                            exitCode: result.exitCode,
+                            stdout: result.stdout,
+                            stderr: result.stderr
+                        )
+                    }
+                )
+                await MainActor.run { [weak self] in
+                    guard let self else { return }
+                    self.paperMarkupReceipt = commit.receipt.receiptId
+                    self.cliOutput = commit.stdout
+                    self.openDocument(at: outputURL)
+                    self.statusText = "PaperKit markup verified • receipt \(commit.receipt.receiptId)"
+                }
+            } catch {
+                await MainActor.run { [weak self] in
+                    guard let self else { return }
+                    self.cliOutput = "PaperKit commit failed: \(error)"
+                    self.statusText = "PaperKit markup was not applied"
+                }
+            }
         }
     }
 
@@ -1846,6 +1916,32 @@ final class AppState: ObservableObject {
         }
     }
 
+    private func runReadOnlyCommand(title: String, command: InProcessAbiBridge.ReadOnlyCommand) {
+        guard let path = document.fileURL?.path else { return }
+        cliTitle = title
+        cliOutput = "Running \(title.lowercased())…"
+        Task.detached {
+            if let result = InProcessAbiBridge.runReadOnly(command, path: path) {
+                await MainActor.run { [weak self] in
+                    guard let self else { return }
+                    self.cliOutput = result.status == 0
+                        ? result.stdout
+                        : (result.stderr.isEmpty ? "Exit \(result.status)" : result.stderr)
+                    self.statusText = "\(title) completed in-process"
+                }
+                return
+            }
+            let result = NativeCliAdapter.run(arguments: command.legacyArguments(path: path))
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.cliOutput = result.exitCode == 0
+                    ? result.stdout
+                    : (result.stderr.isEmpty ? "Exit \(result.exitCode)" : result.stderr)
+                self.statusText = "\(title) completed via CLI fallback"
+            }
+        }
+    }
+
     private func runCli(title: String, args: @escaping (String) -> [String]) {
         guard let path = document.fileURL?.path else { return }
         cliTitle = title
@@ -2202,20 +2298,29 @@ struct InspectorPanel: View {
                     TipView(MarkdownAndDeskewTip())
                 }
                 #endif
-                HStack {
-                    Button("OCR Current Page") { appState.recognizeTextOnCurrentPage() }
-                        .disabled(appState.document.phase != .open)
-                    Button("Make Searchable PDF…") { appState.makeSearchablePDF() }
-                        .disabled(appState.document.phase != .open)
-                    Button("Translate…") { appState.showTranslationSheet = true }
-                        .disabled(appState.document.phase != .open && appState.ocrText.isEmpty)
+                if #available(macOS 14.4, *) {
+                    HStack {
+                        Button("OCR Current Page") { appState.recognizeTextOnCurrentPage() }
+                            .disabled(appState.document.phase != .open)
+                        Button("Make Searchable PDF…") { appState.makeSearchablePDF() }
+                            .disabled(appState.document.phase != .open)
+                        Button("Translate…") { appState.showTranslationSheet = true }
+                            .disabled(appState.document.phase != .open && appState.ocrText.isEmpty)
+                    }
+                    .translationPresentation(
+                        isPresented: $appState.showTranslationSheet,
+                        text: appState.ocrText.isEmpty
+                            ? (appState.document.pdfDocument?.page(at: appState.document.currentPageIndex)?.string ?? "")
+                            : appState.ocrText
+                    )
+                } else {
+                    HStack {
+                        Button("OCR Current Page") { appState.recognizeTextOnCurrentPage() }
+                            .disabled(appState.document.phase != .open)
+                        Button("Make Searchable PDF…") { appState.makeSearchablePDF() }
+                            .disabled(appState.document.phase != .open)
+                    }
                 }
-                .translationPresentation(
-                    isPresented: $appState.showTranslationSheet,
-                    text: appState.ocrText.isEmpty
-                        ? (appState.document.pdfDocument?.page(at: appState.document.currentPageIndex)?.string ?? "")
-                        : appState.ocrText
-                )
                 HStack {
                     Button("Import → PDF…") { appState.convertFileToPDF() }
                         .accessibilityIdentifier("fe.reader.importToPdf")
@@ -2252,6 +2357,19 @@ struct InspectorPanel: View {
                     .sheet(isPresented: $appState.showPencilKitMarkup) {
                         PencilKitMarkupSheet(isPresented: $appState.showPencilKitMarkup)
                     }
+                #if canImport(PaperKit)
+                if #available(macOS 26.0, *) {
+                    Button("PaperKit Vector Markup…") { appState.showPaperMarkup = true }
+                        .disabled(appState.document.phase != .open)
+                        .accessibilityIdentifier("fe.reader.paperkit.open")
+                        .sheet(isPresented: $appState.showPaperMarkup) {
+                            PaperMarkupEditorSheet(
+                                appState: appState,
+                                isPresented: $appState.showPaperMarkup
+                            )
+                        }
+                }
+                #endif
                 if !appState.ocrText.isEmpty {
                     ScrollView {
                         Text(appState.ocrText)
@@ -2644,15 +2762,61 @@ enum KeychainSigningKeyStore {
 
 enum InProcessAbiBridge {
     private typealias VersionFn = @convention(c) () -> UInt32
+    private typealias PathJsonFn = @convention(c) (
+        UnsafePointer<CChar>?,
+        UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?
+    ) -> Int32
+    private typealias ScrubJsonFn = @convention(c) (
+        UnsafePointer<CChar>?,
+        UnsafePointer<CChar>?,
+        UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?
+    ) -> Int32
+    private typealias StringFreeFn = @convention(c) (UnsafeMutablePointer<CChar>?) -> Void
 
-    static func probeSummary() -> String {
-        let candidates: [String] = [
+    enum ReadOnlyCommand: String {
+        case inspect
+        case metadata
+        case labInspect = "lab-inspect"
+        case accessibility
+        case metadataScrubPlan = "metadata-scrub-plan"
+
+        var symbolName: String {
+            switch self {
+            case .inspect: "fe_reader_c_abi_inspect_json"
+            case .metadata: "fe_reader_c_abi_metadata_json"
+            case .labInspect: "fe_reader_c_abi_lab_inspect_json"
+            case .accessibility: "fe_reader_c_abi_accessibility_json"
+            case .metadataScrubPlan: "fe_reader_c_abi_metadata_scrub_plan_json"
+            }
+        }
+
+        func legacyArguments(path: String, profile: String = "clean-share") -> [String] {
+            switch self {
+            case .inspect: ["inspect", path, "--json"]
+            case .metadata: ["metadata", path, "--json"]
+            case .labInspect: ["lab", "inspect", path, "--json"]
+            case .accessibility: ["accessibility", path, "--json"]
+            case .metadataScrubPlan: ["metadata-scrub", path, "--profile", profile, "--plan-only", "--json"]
+            }
+        }
+    }
+
+    struct ReadOnlyResult {
+        let status: Int32
+        let stdout: String
+        let stderr: String
+    }
+
+    private static var candidateLibraries: [String] {
+        [
             Bundle.main.path(forResource: "libfe_reader_c_abi", ofType: "dylib"),
             FileManager.default.currentDirectoryPath + "/target/debug/libfe_reader_c_abi.dylib",
             FileManager.default.currentDirectoryPath + "/target/release/libfe_reader_c_abi.dylib",
         ].compactMap { $0 }
+    }
 
-        for path in candidates where FileManager.default.fileExists(atPath: path) {
+    static func probeSummary() -> String {
+        for path in candidateLibraries where FileManager.default.fileExists(atPath: path) {
             guard let handle = dlopen(path, RTLD_NOW) else { continue }
             defer { dlclose(handle) }
             if let sym = dlsym(handle, "fe_reader_c_abi_version_major"),
@@ -2663,6 +2827,71 @@ enum InProcessAbiBridge {
             }
         }
         return "CLI fallback (dylib not built)"
+    }
+
+    static func isAvailable() -> Bool {
+        for path in candidateLibraries where FileManager.default.fileExists(atPath: path) {
+            guard let handle = dlopen(path, RTLD_NOW) else { continue }
+            defer { dlclose(handle) }
+            if dlsym(handle, "fe_reader_c_abi_inspect_json") != nil {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// Runs a read-only or plan-only command through `fe_reader_c_abi`.
+    /// Returns nil when the dylib is unavailable so callers can fall back to the bundled CLI.
+    static func runReadOnly(
+        _ command: ReadOnlyCommand,
+        path: String,
+        profile: String = "clean-share"
+    ) -> ReadOnlyResult? {
+        for libraryPath in candidateLibraries where FileManager.default.fileExists(atPath: libraryPath) {
+            guard let handle = dlopen(libraryPath, RTLD_NOW) else { continue }
+            defer { dlclose(handle) }
+            guard let symbol = dlsym(handle, command.symbolName),
+                  let freeSymbol = dlsym(handle, "fe_reader_c_abi_string_free") else {
+                continue
+            }
+            let freeString = unsafeBitCast(freeSymbol, to: StringFreeFn.self)
+            let out = UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>.allocate(capacity: 1)
+            out.initialize(to: nil)
+            defer {
+                out.deinitialize(count: 1)
+                out.deallocate()
+            }
+
+            let status: Int32
+            switch command {
+            case .metadataScrubPlan:
+                let function = unsafeBitCast(symbol, to: ScrubJsonFn.self)
+                status = path.withCString { pathPtr in
+                    profile.withCString { profilePtr in
+                        function(pathPtr, profilePtr, out)
+                    }
+                }
+            default:
+                let function = unsafeBitCast(symbol, to: PathJsonFn.self)
+                status = path.withCString { pathPtr in
+                    function(pathPtr, out)
+                }
+            }
+
+            let text: String
+            if let raw = out.pointee {
+                text = String(cString: raw)
+                freeString(raw)
+            } else {
+                text = ""
+            }
+            return ReadOnlyResult(
+                status: status,
+                stdout: status == 0 ? text : "",
+                stderr: status == 0 ? "" : text
+            )
+        }
+        return nil
     }
 }
 
@@ -2886,6 +3115,115 @@ struct MarkdownPreviewSheet: View {
     }
 }
 
+#if canImport(PaperKit)
+@available(macOS 26.0, *)
+@MainActor
+final class PaperMarkupSession: ObservableObject {
+    weak var controller: PaperMarkupViewController?
+
+    func snapshot() async -> (Data, CGRect)? {
+        guard let markup = controller?.markup else { return nil }
+        do {
+            let data = try await markup.dataRepresentation()
+            return (data, markup.bounds)
+        } catch {
+            return nil
+        }
+    }
+}
+
+@available(macOS 26.0, *)
+struct PaperMarkupCanvas: NSViewControllerRepresentable {
+    let page: PDFPage?
+    let pageBounds: CGRect
+    let session: PaperMarkupSession
+
+    func makeNSViewController(context: Context) -> NSViewController {
+        let host = NSViewController()
+        let markup = PaperMarkup(bounds: CGRect(origin: .zero, size: pageBounds.size))
+        let controller = PaperMarkupViewController(markup: markup, supportedFeatureSet: .latest)
+        controller.isEditable = true
+        if let page {
+            let image = page.thumbnail(of: pageBounds.size, for: .mediaBox)
+            let imageView = NSImageView(image: image)
+            imageView.frame = CGRect(origin: .zero, size: pageBounds.size)
+            imageView.imageScaling = .scaleAxesIndependently
+            controller.contentView = imageView
+        }
+        session.controller = controller
+        host.addChild(controller)
+        controller.view.frame = host.view.bounds
+        controller.view.autoresizingMask = [.width, .height]
+        host.view.addSubview(controller.view)
+        return host
+    }
+
+    func updateNSViewController(_ host: NSViewController, context: Context) {
+        for child in host.children {
+            child.view.frame = host.view.bounds
+        }
+    }
+}
+
+@available(macOS 26.0, *)
+struct PaperMarkupEditorSheet: View {
+    @ObservedObject var appState: AppState
+    @Binding var isPresented: Bool
+    @StateObject private var session = PaperMarkupSession()
+    @State private var callout: String = "PaperKit callout"
+
+    private var pageBounds: CGRect {
+        appState.document.pdfDocument?
+            .page(at: appState.document.currentPageIndex)?
+            .bounds(for: .mediaBox) ?? CGRect(x: 0, y: 0, width: 612, height: 792)
+    }
+
+    var body: some View {
+        VStack(spacing: 12) {
+            HStack {
+                Text("PaperKit Vector Markup (Page \(appState.document.currentPageIndex + 1))")
+                    .font(.headline)
+                Spacer()
+                Button("Close") { isPresented = false }
+            }
+            TextField("Callout text committed with the annotation", text: $callout)
+                .textFieldStyle(.roundedBorder)
+            PaperMarkupCanvas(
+                page: appState.document.pdfDocument?.page(at: appState.document.currentPageIndex),
+                pageBounds: pageBounds,
+                session: session
+            )
+            .frame(minWidth: 680, minHeight: 520)
+            .border(Color.secondary.opacity(0.25))
+            HStack {
+                Text("Apply requires explicit review and emits a verified audit receipt.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("Commit via Patch Plan…") {
+                    Task { @MainActor in
+                        let trimmed = callout.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !trimmed.isEmpty else {
+                            appState.statusText = "PaperKit callout text is required"
+                            return
+                        }
+                        guard let (data, bounds) = await session.snapshot() else {
+                            appState.statusText = "PaperKit markup is empty or unavailable"
+                            return
+                        }
+                        isPresented = false
+                        appState.commitPaperMarkup(markupData: data, bounds: bounds, callout: trimmed)
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("fe.reader.paperkit.commit")
+            }
+        }
+        .padding()
+    }
+}
+#endif
+
 struct PencilKitMarkupSheet: View {
     @EnvironmentObject private var appState: AppState
     @Binding var isPresented: Bool
@@ -3011,6 +3349,10 @@ struct InspectPdfIntent: AppIntent {
     var filePath: String
 
     func perform() async throws -> some IntentResult & ReturnsValue<String> {
+        if let result = InProcessAbiBridge.runReadOnly(.inspect, path: filePath) {
+            let output = result.status == 0 ? result.stdout : result.stderr
+            return .result(value: output)
+        }
         let result = NativeCliAdapter.run(arguments: ["inspect", filePath, "--json"])
         let output = result.exitCode == 0 ? result.stdout : result.stderr
         return .result(value: output)

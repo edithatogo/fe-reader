@@ -88,6 +88,8 @@ pub struct AnnotationApplyRequest {
     pub rect: [f64; 4],
     /// Persistence strategy (`FullRewrite` or `SanitizingRewrite`).
     pub write_mode: WriteMode,
+    /// Optional PaperKit markup payload preserved verbatim on the annotation for round-trip editing.
+    pub paper_markup: Option<Vec<u8>>,
 }
 
 /// Approved secure redaction apply request.
@@ -451,6 +453,27 @@ pub fn apply_annotation_bytes(
         b"Contents".to_vec(),
         Object::string_literal(request.contents.as_bytes().to_vec()),
     );
+    let paper_markup_digest = request
+        .paper_markup
+        .as_ref()
+        .map(|data| DocumentFingerprint::from_bytes(data).sha256_hex.clone());
+    if let Some(markup) = &request.paper_markup {
+        if markup.is_empty() {
+            return Err(PdfWriteError::InvalidInput(
+                "paper markup payload must not be empty".into(),
+            ));
+        }
+        annot.set(
+            b"FePaperMarkup".to_vec(),
+            Object::String(markup.clone(), lopdf::StringFormat::Hexadecimal),
+        );
+        if let Some(digest) = &paper_markup_digest {
+            annot.set(
+                b"FePaperMarkupSHA256".to_vec(),
+                Object::string_literal(digest.as_bytes().to_vec()),
+            );
+        }
+    }
     let annot_id = doc.add_object(Object::Dictionary(annot));
 
     let page_dict = doc.get_dictionary_mut(page_id).map_err(pdf_err)?;
@@ -479,6 +502,42 @@ pub fn apply_annotation_bytes(
         return Err(PdfWriteError::VerificationFailed(
             "/Annots array empty after save".into(),
         ));
+    }
+
+    if let Some(expected_digest) = &paper_markup_digest {
+        let last_annot = v_annots
+            .last()
+            .ok_or_else(|| PdfWriteError::VerificationFailed("missing last annotation".into()))?;
+        let annot_id = last_annot
+            .as_reference()
+            .map_err(|_| PdfWriteError::VerificationFailed("last annotation is not a reference".into()))?;
+        let verified_annot = verified.get_dictionary(annot_id).map_err(pdf_err)?;
+        let stored = verified_annot
+            .get(b"FePaperMarkup")
+            .map_err(|_| PdfWriteError::VerificationFailed("missing /FePaperMarkup after save".into()))?;
+        let Object::String(bytes, _) = stored else {
+            return Err(PdfWriteError::VerificationFailed(
+                "/FePaperMarkup is not a string after save".into(),
+            ));
+        };
+        if bytes.is_empty() {
+            return Err(PdfWriteError::VerificationFailed(
+                "/FePaperMarkup payload is empty after save".into(),
+            ));
+        }
+        let stored_digest = verified_annot
+            .get(b"FePaperMarkupSHA256")
+            .map_err(|_| PdfWriteError::VerificationFailed("missing /FePaperMarkupSHA256".into()))?
+            .as_str()
+            .map_err(|_| PdfWriteError::VerificationFailed("/FePaperMarkupSHA256 is not a string".into()))?;
+        let stored_digest = std::str::from_utf8(stored_digest).map_err(|_| {
+            PdfWriteError::VerificationFailed("/FePaperMarkupSHA256 is not UTF-8".into())
+        })?;
+        if stored_digest != expected_digest.as_str() {
+            return Err(PdfWriteError::VerificationFailed(
+                "/FePaperMarkupSHA256 does not match the applied payload".into(),
+            ));
+        }
     }
 
     Ok(PdfMutationResult {
@@ -723,6 +782,7 @@ pub fn apply_mutation_bytes(
                 contents: contents.clone(),
                 rect: *rect,
                 write_mode: request.write_mode,
+                paper_markup: None,
             },
         ),
         PdfMutationOperation::RedactTerms {
@@ -790,10 +850,47 @@ mod tests {
                 contents: "Review note".into(),
                 rect: [72.0, 700.0, 96.0, 724.0],
                 write_mode: WriteMode::FullRewrite,
+                paper_markup: None,
             },
         )
         .unwrap();
         assert_eq!(annotated.verification_status, VerificationStatus::Passed);
+    }
+
+    #[test]
+    fn paperkit_markup_payload_is_preserved_and_verified() {
+        let input = fixture();
+        let fp = DocumentFingerprint::from_bytes(&input);
+        let payload = b"paperkit-vector-markup".to_vec();
+        let annotated = apply_annotation_bytes(
+            &input,
+            &AnnotationApplyRequest {
+                expected_fingerprint: fp,
+                page_index: 0,
+                subtype: "FreeText".into(),
+                contents: "PaperKit callout".into(),
+                rect: [72.0, 500.0, 300.0, 560.0],
+                write_mode: WriteMode::FullRewrite,
+                paper_markup: Some(payload.clone()),
+            },
+        )
+        .unwrap();
+        assert_eq!(annotated.verification_status, VerificationStatus::Passed);
+        let doc = Document::load_mem(&annotated.output_bytes).unwrap();
+        let page_id = doc.get_pages().into_values().next().unwrap();
+        let annots = doc
+            .get_dictionary(page_id)
+            .unwrap()
+            .get(b"Annots")
+            .unwrap()
+            .as_array()
+            .unwrap();
+        let annot_id = annots.last().unwrap().as_reference().unwrap();
+        let annot = doc.get_dictionary(annot_id).unwrap();
+        match annot.get(b"FePaperMarkup").unwrap() {
+            Object::String(bytes, _) => assert_eq!(bytes, &payload),
+            other => panic!("unexpected markup object: {other:?}"),
+        }
     }
 
     #[test]
