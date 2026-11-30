@@ -1,0 +1,1 @@
+Upgraded macOS SwiftUI shell to native NavigationSplitView HIG + added macos_ui_conformance_check CI gate.
