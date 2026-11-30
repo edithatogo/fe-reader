@@ -80,9 +80,13 @@
 
 ## Phase CG7: Optional Frontier APIs (Non-Blocking, Feature-Gated)
 
+> Cross-platform frontier context is surveyed in [frontier-feature-survey.md](./frontier-feature-survey.md): bleeding-edge GPU/AI/plugin lanes, SOTA shipping APIs per OS, `frontier_intelligence_preview` / `rendering_performance_promotion` gates, beyond-frontier speculation, and `preview`-stability contracts. Every item below stays disabled by default and non-blocking.
+
 - [ ] Task: Evaluate Foundation Models on supported iOS versions behind an explicit opt-in and availability gate.
 - [ ] Task: Evaluate `AVSpeechSynthesizer`/`Speech` read-aloud and dictation for accessibility.
 - [ ] Task: Evaluate `TranslationSession` programmatic translation.
 - [ ] Task: Evaluate `PaperKit`, `SpatialPreview`/`RealityKit` and `MetalFX` for macOS frontier workflows with an owner, feature gate, rollback plan and exit criteria.
 - [ ] Task: Evaluate `GroupActivities`/`MultipeerConnectivity` for local collaboration without cloud services.
-- [ ] Task: Keep every CG7 item disabled by default and non-blocking for launch.
+- [ ] Task: Evaluate bleeding-edge GPU frontier (`wgpu`, `vello`, `skia-safe`) across macOS/iOS/Android/Linux/Windows behind `rendering_performance_promotion`; keep CPU/PDFium fallback mandatory and no GPU default.
+- [ ] Task: Evaluate `frontier_intelligence_preview` (local ML/RAG) parity across Android (ML Kit GenAI), Windows (ONNX/DirectML) and Linux (Candle/Burn) without enabling defaults or network access.
+- [ ] Task: Keep every CG7 item disabled by default and non-blocking for launch; record owner, rollback plan and exit criteria per `docs/bleeding-edge-policy.md`.
