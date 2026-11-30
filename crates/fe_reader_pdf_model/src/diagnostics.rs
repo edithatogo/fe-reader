@@ -167,6 +167,14 @@ pub struct PdfRawPageBox {
 /// Raw prepress, colour, font, and page-box facts extracted from a PDF.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PdfPrepressRawFacts {
+    /// Declared PDF header version (e.g. `1.7`, `2.0`).
+    pub pdf_version: String,
+    /// True when `/Catalog /MarkInfo /Marked` is `true`.
+    pub is_tagged: bool,
+    /// True when `/Catalog /StructTreeRoot` is present.
+    pub has_struct_tree: bool,
+    /// True when `/Catalog /Lang` is present.
+    pub has_lang: bool,
     /// Output intents declared in the catalog.
     pub output_intents: Vec<PdfRawOutputIntent>,
     /// Distinct colour spaces referenced across page resources.
@@ -175,6 +183,63 @@ pub struct PdfPrepressRawFacts {
     pub fonts: Vec<PdfRawFontInfo>,
     /// Page-box rectangles per page.
     pub page_boxes: Vec<PdfRawPageBox>,
+}
+
+/// Extracted embedded file payload with quarantine metadata.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExtractedAttachment {
+    /// Original attachment name in `/EmbeddedFiles`.
+    pub original_name: String,
+    /// Sanitized filename safe for writing to a target directory.
+    pub safe_filename: String,
+    /// Extracted bytes.
+    #[serde(skip_serializing)]
+    pub bytes: Vec<u8>,
+    /// Byte length of extracted payload.
+    pub size_bytes: usize,
+    /// Quarantine warning if the extension is executable or scriptable.
+    pub quarantine_warning: Option<String>,
+}
+
+/// Result of extracting an embedded file to a directory on disk.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExtractedAttachmentReceipt {
+    /// Original attachment name.
+    pub original_name: String,
+    /// Sanitized filename written.
+    pub safe_filename: String,
+    /// Full output path written.
+    pub output_path: String,
+    /// Byte length written.
+    pub size_bytes: usize,
+    /// Quarantine warning if applicable.
+    pub quarantine_warning: Option<String>,
+}
+
+/// One discovered AcroForm field.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PdfAcroFormField {
+    /// Field `/T` name.
+    pub name: String,
+    /// Field `/FT` type (`Tx`, `Btn`, `Ch`, `Sig`, or `Unknown`).
+    pub field_type: String,
+    /// Current `/V` string/name value if present.
+    pub value: Option<String>,
+    /// True when `/Ff` bit 1 (read-only) is set.
+    pub read_only: bool,
+    /// True when `/Ff` bit 2 (required) is set.
+    pub required: bool,
+}
+
+/// Read-only AcroForm field discovery report.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PdfAcroFormReport {
+    /// True when `/Catalog /AcroForm` exists.
+    pub has_acroform: bool,
+    /// True when `/AcroForm /XFA` is present.
+    pub has_xfa: bool,
+    /// Discovered form fields.
+    pub fields: Vec<PdfAcroFormField>,
 }
 
 fn load_doc(bytes: &[u8]) -> Result<Document, FeError> {
@@ -621,7 +686,26 @@ pub fn inspect_prepress_raw_facts_bytes(bytes: &[u8]) -> Result<PdfPrepressRawFa
         }
     }
 
+    let (is_tagged, has_struct_tree, has_lang) = if let Ok(cat) = doc.catalog() {
+        let is_tagged = cat
+            .get(b"MarkInfo")
+            .ok()
+            .and_then(|o| resolve_dict(&doc, o))
+            .and_then(|d| d.get(b"Marked").ok())
+            .and_then(|o| o.as_bool().ok())
+            .unwrap_or(false);
+        let has_struct_tree = cat.get(b"StructTreeRoot").is_ok();
+        let has_lang = cat.get(b"Lang").is_ok();
+        (is_tagged, has_struct_tree, has_lang)
+    } else {
+        (false, false, false)
+    };
+
     Ok(PdfPrepressRawFacts {
+        pdf_version: doc.version.clone(),
+        is_tagged,
+        has_struct_tree,
+        has_lang,
         output_intents,
         colour_spaces: colour_spaces_set.into_iter().collect(),
         fonts,
@@ -635,4 +719,245 @@ pub fn inspect_prepress_raw_facts_path(
 ) -> Result<PdfPrepressRawFacts, FeError> {
     let bytes = read_pdf_bytes(path)?;
     inspect_prepress_raw_facts_bytes(&bytes)
+}
+
+fn sanitize_attachment_filename(name: &str) -> String {
+    let base = name
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or("attachment.bin")
+        .replace('\0', "");
+    let cleaned: String = base
+        .chars()
+        .map(|c| {
+            if c.is_ascii_control() || matches!(c, ':' | '*' | '?' | '"' | '<' | '>' | '|') {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let trimmed = cleaned.trim_matches('.').trim();
+    if trimmed.is_empty() {
+        "attachment.bin".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn extension_quarantine_warning(filename: &str) -> Option<String> {
+    let lower = filename.to_ascii_lowercase();
+    for ext in [
+        ".exe", ".dll", ".bat", ".cmd", ".ps1", ".sh", ".js", ".vbs", ".app", ".dmg", ".pkg",
+        ".jar", ".scr",
+    ] {
+        if lower.ends_with(ext) {
+            return Some(format!(
+                "Quarantine warning: '{filename}' has potentially executable extension '{ext}'"
+            ));
+        }
+    }
+    None
+}
+
+fn find_embedded_file_stream(
+    doc: &Document,
+    node_id: ObjectId,
+    target_name: &str,
+    visited: &mut BTreeSet<ObjectId>,
+) -> Option<Vec<u8>> {
+    if !visited.insert(node_id) {
+        return None;
+    }
+    let dict = doc.get_dictionary(node_id).ok()?;
+    if let Ok(names) = dict.get(b"Names").and_then(|o| o.as_array()) {
+        for pair in names.as_chunks::<2>().0 {
+            let name = obj_to_string(&pair[0]).unwrap_or_default();
+            if name == target_name
+                && let Some(spec) = resolve_dict(doc, &pair[1])
+                && let Some(ef) = spec.get(b"EF").ok().and_then(|o| resolve_dict(doc, o))
+                && let Some(stream_obj) = ef.get(b"F").ok().or_else(|| ef.get(b"UF").ok())
+            {
+                let stream_ref = match stream_obj {
+                    Object::Reference(id) => doc.get_object(*id).ok(),
+                    other => Some(other),
+                };
+                if let Some(Object::Stream(stream)) = stream_ref {
+                    let bytes = stream
+                        .decompressed_content()
+                        .unwrap_or_else(|_| stream.content.clone());
+                    return Some(bytes);
+                }
+            }
+        }
+    }
+    if let Ok(kids) = dict.get(b"Kids").and_then(|o| o.as_array()) {
+        for kid in kids {
+            if let Ok(kid_id) = kid.as_reference()
+                && let Some(found) = find_embedded_file_stream(doc, kid_id, target_name, visited)
+            {
+                return Some(found);
+            }
+        }
+    }
+    None
+}
+
+/// Extracts a named embedded file from PDF bytes with filename sanitization and quarantine checks.
+pub fn extract_embedded_file_bytes(
+    bytes: &[u8],
+    attachment_name: &str,
+) -> Result<ExtractedAttachment, FeError> {
+    let doc = load_doc(bytes)?;
+    let ef_id = doc
+        .catalog()
+        .ok()
+        .and_then(|cat| cat.get(b"Names").ok())
+        .and_then(|o| resolve_dict(&doc, o))
+        .and_then(|names| names.get(b"EmbeddedFiles").ok())
+        .and_then(|o| o.as_reference().ok())
+        .ok_or_else(|| FeError::new(FeErrorKind::Parse, "PDF has no /EmbeddedFiles tree"))?;
+
+    let mut visited = BTreeSet::new();
+    let payload = find_embedded_file_stream(&doc, ef_id, attachment_name, &mut visited)
+        .ok_or_else(|| {
+            FeError::new(
+                FeErrorKind::Parse,
+                format!("embedded file '{attachment_name}' not found"),
+            )
+        })?;
+
+    let safe_filename = sanitize_attachment_filename(attachment_name);
+    let quarantine_warning = extension_quarantine_warning(&safe_filename);
+    let size_bytes = payload.len();
+    Ok(ExtractedAttachment {
+        original_name: attachment_name.to_string(),
+        safe_filename,
+        bytes: payload,
+        size_bytes,
+        quarantine_warning,
+    })
+}
+
+/// Extracts a named embedded file from `pdf_path` into `output_dir` atomically.
+pub fn extract_embedded_file_path(
+    pdf_path: impl AsRef<Path>,
+    attachment_name: &str,
+    output_dir: impl AsRef<Path>,
+) -> Result<ExtractedAttachmentReceipt, FeError> {
+    let bytes = read_pdf_bytes(pdf_path)?;
+    let extracted = extract_embedded_file_bytes(&bytes, attachment_name)?;
+    let out_dir = output_dir.as_ref();
+    fs::create_dir_all(out_dir).map_err(|err| {
+        FeError::new(
+            FeErrorKind::Io,
+            format!("failed to create {}: {err}", out_dir.display()),
+        )
+    })?;
+    let dest = out_dir.join(&extracted.safe_filename);
+    let tmp = out_dir.join(format!(
+        ".{}.{}.fe-tmp",
+        extracted.safe_filename,
+        std::process::id()
+    ));
+    fs::write(&tmp, &extracted.bytes).map_err(|err| {
+        FeError::new(
+            FeErrorKind::Io,
+            format!("failed to write {}: {err}", tmp.display()),
+        )
+    })?;
+    if let Err(err) = fs::rename(&tmp, &dest) {
+        let _ = fs::remove_file(&tmp);
+        return Err(FeError::new(
+            FeErrorKind::Io,
+            format!("failed to rename {}: {err}", dest.display()),
+        ));
+    }
+    Ok(ExtractedAttachmentReceipt {
+        original_name: extracted.original_name,
+        safe_filename: extracted.safe_filename,
+        output_path: dest.display().to_string(),
+        size_bytes: extracted.size_bytes,
+        quarantine_warning: extracted.quarantine_warning,
+    })
+}
+
+fn collect_acroform_fields(
+    doc: &Document,
+    field_id: ObjectId,
+    inherited_type: Option<&str>,
+    visited: &mut BTreeSet<ObjectId>,
+    out: &mut Vec<PdfAcroFormField>,
+) {
+    if !visited.insert(field_id) {
+        return;
+    }
+    let Ok(dict) = doc.get_dictionary(field_id) else {
+        return;
+    };
+    let own_type = dict.get(b"FT").ok().and_then(obj_to_string);
+    let effective_type = own_type.as_deref().or(inherited_type);
+
+    if let Some(name) = dict.get(b"T").ok().and_then(obj_to_string) {
+        let ff = dict
+            .get(b"Ff")
+            .ok()
+            .and_then(|o| o.as_i64().ok())
+            .unwrap_or(0);
+        let value = dict.get(b"V").ok().and_then(obj_to_string);
+        out.push(PdfAcroFormField {
+            name,
+            field_type: effective_type.unwrap_or("Unknown").to_string(),
+            value,
+            read_only: (ff & 1) != 0,
+            required: (ff & 2) != 0,
+        });
+    }
+    if let Ok(kids) = dict.get(b"Kids").and_then(|o| o.as_array()) {
+        for kid in kids {
+            if let Ok(kid_id) = kid.as_reference() {
+                collect_acroform_fields(doc, kid_id, effective_type, visited, out);
+            }
+        }
+    }
+}
+
+/// Inspects AcroForm fields in PDF bytes without mutating the document.
+pub fn inspect_acroform_fields_bytes(bytes: &[u8]) -> Result<PdfAcroFormReport, FeError> {
+    let doc = load_doc(bytes)?;
+    let Some(acroform) = doc
+        .catalog()
+        .ok()
+        .and_then(|cat| cat.get(b"AcroForm").ok())
+        .and_then(|o| resolve_dict(&doc, o))
+    else {
+        return Ok(PdfAcroFormReport {
+            has_acroform: false,
+            has_xfa: false,
+            fields: Vec::new(),
+        });
+    };
+
+    let has_xfa = acroform.get(b"XFA").is_ok();
+    let mut fields = Vec::new();
+    let mut visited = BTreeSet::new();
+    if let Ok(arr) = acroform.get(b"Fields").and_then(|o| o.as_array()) {
+        for item in arr {
+            if let Ok(fid) = item.as_reference() {
+                collect_acroform_fields(&doc, fid, None, &mut visited, &mut fields);
+            }
+        }
+    }
+
+    Ok(PdfAcroFormReport {
+        has_acroform: true,
+        has_xfa,
+        fields,
+    })
+}
+
+/// Inspects AcroForm fields for a PDF file path without mutating the document.
+pub fn inspect_acroform_fields_path(path: impl AsRef<Path>) -> Result<PdfAcroFormReport, FeError> {
+    let bytes = read_pdf_bytes(path)?;
+    inspect_acroform_fields_bytes(&bytes)
 }
