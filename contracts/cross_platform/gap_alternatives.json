@@ -18,7 +18,9 @@
         "Persistence via PatchPlan -> Apply -> Verify -> AuditReceipt",
         "License compatibility with local-first PDF workflow"
       ],
-      "documentation_url": "https://tldraw.dev/"
+      "documentation_url": "https://tldraw.dev/",
+      "approach": "third_party",
+      "native_option": false
     },
     {
       "apple_framework": "PaperKit",
@@ -35,7 +37,9 @@
         "Export to shareable markup format",
         "Integration with PDF page rects"
       ],
-      "documentation_url": "https://excalidraw.com/"
+      "documentation_url": "https://excalidraw.com/",
+      "approach": "third_party",
+      "native_option": false
     },
     {
       "apple_framework": "PaperKit",
@@ -52,7 +56,9 @@
         "Pencil pressure/tilt",
         "Persistence via PatchPlan pipeline"
       ],
-      "documentation_url": "https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.foundation.windows.ink"
+      "documentation_url": "https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.foundation.windows.ink",
+      "approach": "native_api",
+      "native_option": true
     },
     {
       "apple_framework": "MetalFX",
@@ -69,7 +75,9 @@
         "No document bytes upload",
         "CPU fallback via PDFium"
       ],
-      "documentation_url": "https://webgpu.com/"
+      "documentation_url": "https://webgpu.com/",
+      "approach": "third_party",
+      "native_option": false
     },
     {
       "apple_framework": "MetalFX",
@@ -85,7 +93,9 @@
         "Vulkan compute shaders for upscale/deskew",
         "CPU fallback via Poppler/MuPDF"
       ],
-      "documentation_url": "https://registry.khronos.org/vulkan/"
+      "documentation_url": "https://registry.khronos.org/vulkan/",
+      "approach": "third_party",
+      "native_option": false
     },
     {
       "apple_framework": "MetalFX",
@@ -101,7 +111,9 @@
         "DX12 shader pipeline for upscale/deskew",
         "CPU fallback via WinUI PdfDocument"
       ],
-      "documentation_url": "https://learn.microsoft.com/windows/win32/direct3d12/"
+      "documentation_url": "https://learn.microsoft.com/windows/win32/direct3d12/",
+      "approach": "third_party",
+      "native_option": false
     },
     {
       "apple_framework": "FoundationModels",
@@ -119,7 +131,9 @@
         "Opt-in UI + CLI",
         "Privacy review before evaluation"
       ],
-      "documentation_url": "https://developers.google.com/ml-kit/genai"
+      "documentation_url": "https://developers.google.com/ml-kit/genai",
+      "approach": "third_party",
+      "native_option": false
     },
     {
       "apple_framework": "FoundationModels",
@@ -136,7 +150,9 @@
         "DirectML for hardware acceleration",
         "Opt-in + privacy gates"
       ],
-      "documentation_url": "https://onnxruntime.ai/"
+      "documentation_url": "https://onnxruntime.ai/",
+      "approach": "third_party",
+      "native_option": false
     },
     {
       "apple_framework": "VisionKit",
@@ -153,7 +169,9 @@
         "CameraX image pipeline",
         "Opt-in + privacy gates"
       ],
-      "documentation_url": "https://developers.google.com/ml-kit/vision/text-recognition"
+      "documentation_url": "https://developers.google.com/ml-kit/vision/text-recognition",
+      "approach": "third_party",
+      "native_option": false
     },
     {
       "apple_framework": "VisionKit",
@@ -171,7 +189,9 @@
         "Document segmentation",
         "Opt-in + privacy gates"
       ],
-      "documentation_url": "https://github.com/tesseract-ocr/tesseract"
+      "documentation_url": "https://github.com/tesseract-ocr/tesseract",
+      "approach": "third_party",
+      "native_option": false
     },
     {
       "apple_framework": "TipKit",
@@ -188,7 +208,9 @@
         "Local-first, no document text in tip content",
         "Opt-out control"
       ],
-      "documentation_url": "https://userflowapp.com/"
+      "documentation_url": "https://userflowapp.com/",
+      "approach": "third_party",
+      "native_option": false
     },
     {
       "apple_framework": "CoreSpotlight",
@@ -205,7 +227,9 @@
         "Opt-in user control",
         "No document text without consent"
       ],
-      "documentation_url": "https://developer.android.com/reference/androidx/appsearch"
+      "documentation_url": "https://developer.android.com/reference/androidx/appsearch",
+      "approach": "third_party",
+      "native_option": false
     },
     {
       "apple_framework": "CoreSpotlight",
@@ -222,7 +246,9 @@
         "Opt-in user control",
         "No document text without consent"
       ],
-      "documentation_url": "https://sqlite.org/fts5/"
+      "documentation_url": "https://sqlite.org/fts5/",
+      "approach": "third_party",
+      "native_option": false
     },
     {
       "apple_framework": "AppIntents",
@@ -239,7 +265,9 @@
         "No write/mutation path",
         "Policy gate parity"
       ],
-      "documentation_url": "https://developer.android.com/guide/slices"
+      "documentation_url": "https://developer.android.com/guide/slices",
+      "approach": "third_party",
+      "native_option": false
     },
     {
       "apple_framework": "AppIntents",
@@ -256,7 +284,9 @@
         "Read-only intent surface",
         "No write/mutation path"
       ],
-      "documentation_url": "https://learn.microsoft.com/windows/uwp/app-launching"
+      "documentation_url": "https://learn.microsoft.com/windows/uwp/app-launching",
+      "approach": "third_party",
+      "native_option": false
     },
     {
       "apple_framework": "QuickLookThumbnailing",
@@ -273,7 +303,9 @@
         "Recents/attachment consistency",
         "CPU budget"
       ],
-      "documentation_url": "https://pypdfium2.readthedocs.io/"
+      "documentation_url": "https://pypdfium2.readthedocs.io/",
+      "approach": "third_party",
+      "native_option": false
     },
     {
       "apple_framework": "BackgroundTasks",
@@ -290,7 +322,9 @@
         "Power manager constraints",
         "Opt-in scheduling"
       ],
-      "documentation_url": "https://developer.android.com/guide/workmanager"
+      "documentation_url": "https://developer.android.com/guide/workmanager",
+      "approach": "third_party",
+      "native_option": false
     },
     {
       "apple_framework": "BackgroundTasks",
@@ -307,7 +341,9 @@
         "Power-aware scheduling",
         "Opt-in"
       ],
-      "documentation_url": "https://learn.microsoft.com/windows/windows-app-sdk/breadth/background-tasks"
+      "documentation_url": "https://learn.microsoft.com/windows/windows-app-sdk/breadth/background-tasks",
+      "approach": "third_party",
+      "native_option": false
     },
     {
       "apple_framework": "OSLog",
@@ -324,7 +360,9 @@
         "Opt-in telemetry",
         "No document text by default"
       ],
-      "documentation_url": "https://crates.io/crates/tracing"
+      "documentation_url": "https://crates.io/crates/tracing",
+      "approach": "third_party",
+      "native_option": false
     },
     {
       "apple_framework": "Speech",
@@ -342,7 +380,9 @@
         "Opt-in",
         "No cloud default"
       ],
-      "documentation_url": "https://developer.mozilla.org/docs/Web/API/Web_Speech_API"
+      "documentation_url": "https://developer.mozilla.org/docs/Web/API/Web_Speech_API",
+      "approach": "third_party",
+      "native_option": false
     },
     {
       "apple_framework": "Translation",
@@ -359,10 +399,12 @@
         "Local fallback where available",
         "No default cloud"
       ],
-      "documentation_url": "https://api.deepl.com/"
+      "documentation_url": "https://api.deepl.com/",
+      "approach": "third_party",
+      "native_option": false
     },
     {
-      "apple_framework": "CryptoTokenKit",
+      "apple_framework": "CryptoTokenKit (TKTokenWatcher)",
       "apple_capability": "TKTokenWatcher / token identity",
       "alternative_sdk": "Android Keystore",
       "platform": "android",
@@ -377,7 +419,430 @@
         "Local-only",
         "No cloud default"
       ],
-      "documentation_url": "https://developer.android.com/reference/android/security/keystore"
+      "documentation_url": "https://developer.android.com/reference/android/security/keystore",
+      "approach": "native_api",
+      "native_option": true
+    },
+    {
+      "apple_framework": "PDFKit",
+      "apple_capability": "PDF rendering, annotations, forms, page operations, thumbnails",
+      "alternative_sdk": "PDFium via Chrome WebView embedding",
+      "platform": "android",
+      "version": "v10.1.0",
+      "sdk_version": "pdfium-10.1.0",
+      "status": "plan-only",
+      "evaluation_needed": true,
+      "approach": "third_party",
+      "native_option": false,
+      "fallback_sdk": "Poppler (Linux) / PdfDocument (Windows UWP)",
+      "adoption_status": "planned",
+      "evaluation_criteria": [
+        "Same-page rendering parity",
+        "Annotation/export equivalence",
+        "Security-scoped URL handling"
+      ],
+      "documentation_url": "https://pdfium.googlesource.com/pdfium/",
+      "notes": "Chrome/WebView on Android already uses PDFium; exposing the engine for direct app use."
+    },
+    {
+      "apple_framework": "Vision (VNRecognizeTextRequest, VNDetectBarcodesRequest, VNDetectDocumentSegmentationRequest)",
+      "apple_capability": "VNRecognizeTextRequest, VNDetectBarcodesRequest, VNDetectDocumentSegmentationRequest",
+      "alternative_sdk": "Google ML Kit TextRecognizer + CameraX",
+      "platform": "android",
+      "version": "v1.9.0",
+      "sdk_version": "mlkit-1.9.0",
+      "status": "plan-only",
+      "evaluation_needed": true,
+      "approach": "third_party",
+      "native_option": false,
+      "fallback_sdk": "OpenCV + Tesseract (Linux) / Windows ML (Windows)",
+      "adoption_status": "planned",
+      "evaluation_criteria": [
+        "OCR accuracy parity on standard PDF text",
+        "Barcode detection equivalence",
+        "Perspective correction"
+      ],
+      "documentation_url": "https://developers.google.com/ml-kit/vision/text-recognition/overview"
+    },
+    {
+      "apple_framework": "CoreImage",
+      "apple_capability": "CIPerspectiveCorrection, contrast enhancement, scan cleanup",
+      "alternative_sdk": "OpenGL ES Vulkan compute shaders",
+      "platform": "android",
+      "version": "v1.3.0",
+      "sdk_version": "vulkan-1.3",
+      "status": "plan-only",
+      "evaluation_needed": true,
+      "approach": "native_api",
+      "native_option": true,
+      "fallback_sdk": null,
+      "adoption_status": "evaluated",
+      "evaluation_criteria": [
+        "Perspective correction equivalence",
+        "Contrast enhancement via compute shader",
+        "No document text logging"
+      ],
+      "documentation_url": "https://developer.android.com/topics/graphics/opengl"
+    },
+    {
+      "apple_framework": "CoreImage",
+      "apple_capability": "CIPerspectiveCorrection, contrast enhancement, scan cleanup",
+      "alternative_sdk": "Direct3D 12 compute",
+      "platform": "windows",
+      "version": "v1.3.0",
+      "sdk_version": "dx12-1.3",
+      "status": "plan-only",
+      "evaluation_needed": true,
+      "approach": "native_api",
+      "native_option": true,
+      "fallback_sdk": null,
+      "adoption_status": "evaluated",
+      "evaluation_criteria": [
+        "Perspective correction equivalence",
+        "Contrast enhancement via compute shader",
+        "No document text logging"
+      ],
+      "documentation_url": "https://learn.microsoft.com/windows/win32/direct3d12/compute-shaders"
+    },
+    {
+      "apple_framework": "WebKit (WKWebView.createPDF)",
+      "apple_capability": "WKWebView createPDF export markdown preview",
+      "alternative_sdk": "Chrome WebView Android",
+      "platform": "android",
+      "version": "v126.0.0",
+      "sdk_version": "webview-126.0.0",
+      "status": "plan-only",
+      "evaluation_needed": true,
+      "approach": "third_party",
+      "native_option": false,
+      "fallback_sdk": null,
+      "adoption_status": "planned",
+      "evaluation_criteria": [
+        "createPDF export equivalence",
+        "Markdown preview rendering",
+        "Security-scope URL handling"
+      ],
+      "documentation_url": "https://developer.chrome.com/docs/android/webview/"
+    },
+    {
+      "apple_framework": "WebKit (WKWebView.createPDF)",
+      "apple_capability": "WKWebView createPDF export markdown preview",
+      "alternative_sdk": "Edge Chromium WebView2",
+      "platform": "windows",
+      "version": "v126.0.0",
+      "sdk_version": "webview2-126.0.0",
+      "status": "plan-only",
+      "evaluation_needed": true,
+      "approach": "third_party",
+      "native_option": false,
+      "fallback_sdk": null,
+      "adoption_status": "planned",
+      "evaluation_criteria": [
+        "createPDF export equivalence",
+        "Markdown preview rendering",
+        "Security-scope URL handling"
+      ],
+      "documentation_url": "https://learn.microsoft.com/en-us/microsoft-edge/webview2/"
+    },
+    {
+      "apple_framework": "UniformTypeIdentifiers",
+      "apple_capability": "Type classification UniformTypeIdentifiers file type constants",
+      "alternative_sdk": "MimeTypeMap DocumentsContract",
+      "platform": "android",
+      "version": "v1.0.0",
+      "sdk_version": "v1.0.0",
+      "status": "supported",
+      "evaluation_needed": false,
+      "approach": "native_api",
+      "native_option": true,
+      "fallback_sdk": null,
+      "adoption_status": "adopted",
+      "evaluation_criteria": [
+        "Mime type identification equivalence",
+        "File type constants mapping",
+        "Intent.ACTION_OPEN_DOCUMENT compatibility"
+      ],
+      "documentation_url": "https://developer.android.com/reference/android/net/MimeTypeMap"
+    },
+    {
+      "apple_framework": "UniformTypeIdentifiers",
+      "apple_capability": "Type classification UniformTypeIdentifiers file type constants",
+      "alternative_sdk": "Qt QMimeDatabase",
+      "platform": "linux",
+      "version": "v6.5.0",
+      "sdk_version": "qt6.5.0",
+      "status": "plan-only",
+      "evaluation_needed": true,
+      "approach": "platform_sdk",
+      "native_option": true,
+      "fallback_sdk": null,
+      "adoption_status": "planned",
+      "evaluation_criteria": [
+        "QMimeDatabase vs UTI mapping",
+        "xdg-open gio content type resolution",
+        "Cross-platform md docx pdf handling"
+      ],
+      "documentation_url": "https://doc.qt.io/qtgui/qmimedatabase.html"
+    },
+    {
+      "apple_framework": "UniformTypeIdentifiers",
+      "apple_capability": "Type classification UniformTypeIdentifiers file type constants",
+      "alternative_sdk": "Windows File Association API",
+      "platform": "windows",
+      "version": "v10.0.22621",
+      "sdk_version": "v10.0.22621",
+      "status": "supported",
+      "evaluation_needed": false,
+      "approach": "native_api",
+      "native_option": true,
+      "fallback_sdk": null,
+      "adoption_status": "adopted",
+      "evaluation_criteria": [
+        "IFileOpenDialog file type detection",
+        "Registry-based pdf mdx docx association",
+        "Win32 AssocQueryString"
+      ],
+      "documentation_url": "https://learn.microsoft.com/en-us/windows/win32/shell/file-association"
+    },
+    {
+      "apple_framework": "NaturalLanguage (NLTagger)",
+      "apple_capability": "NLTagger named-entity extraction linguistic tagging",
+      "alternative_sdk": "Google ML Kit Entity Extraction",
+      "platform": "android",
+      "version": "v1.7.0",
+      "sdk_version": "mlkit-1.7.0",
+      "status": "plan-only",
+      "evaluation_needed": true,
+      "approach": "third_party",
+      "native_option": false,
+      "fallback_sdk": null,
+      "adoption_status": "planned",
+      "evaluation_criteria": [
+        "Entity extraction accuracy",
+        "Custom model support",
+        "No document text upload"
+      ],
+      "documentation_url": "https://developers.google.com/ml-kit/language/overview"
+    },
+    {
+      "apple_framework": "CryptoKit",
+      "apple_capability": "SHA-256 hashing key generation secure Enclave-backed keys",
+      "alternative_sdk": "Android Keystore BouncyCastle",
+      "platform": "android",
+      "version": "v1.0.0",
+      "sdk_version": "keystore-bouncycastle-v1.0.0",
+      "status": "supported",
+      "evaluation_needed": false,
+      "approach": "native_api",
+      "native_option": true,
+      "fallback_sdk": null,
+      "adoption_status": "adopted",
+      "evaluation_criteria": [
+        "Hardware-backed key equivalence",
+        "SHA-256 hash equivalence",
+        "No cloud upload"
+      ],
+      "documentation_url": "https://developer.android.com/training/articles/security-optimization"
+    },
+    {
+      "apple_framework": "Security",
+      "apple_capability": "Keychain signing keys CMS verification token identity query",
+      "alternative_sdk": "Android Keystore",
+      "platform": "android",
+      "version": "v1.0.0",
+      "sdk_version": "keystore-v1.0.0",
+      "status": "plan-only",
+      "evaluation_needed": true,
+      "approach": "native_api",
+      "native_option": true,
+      "fallback_sdk": null,
+      "adoption_status": "planned",
+      "evaluation_criteria": [
+        "Hardware-backed key storage",
+        "CMS signature equivalence",
+        "No cloud upload"
+      ],
+      "documentation_url": "https://developer.android.com/training/articles/security"
+    },
+    {
+      "apple_framework": "Security",
+      "apple_capability": "Keychain signing keys CMS verification token identity query",
+      "alternative_sdk": "Windows.Security.Cryptography UWP",
+      "platform": "windows",
+      "version": "v10.0.22621",
+      "sdk_version": "uwp-crypto-10.0.22621",
+      "status": "supported",
+      "evaluation_needed": false,
+      "approach": "native_api",
+      "native_option": true,
+      "fallback_sdk": null,
+      "adoption_status": "adopted",
+      "evaluation_criteria": [
+        "Certificate storage equivalence",
+        "CMS signature support",
+        "No cloud upload"
+      ],
+      "documentation_url": "https://learn.microsoft.com/en-us/dotnet/api/microsoft.extensions.security.cryptography"
+    },
+    {
+      "apple_framework": "LocalAuthentication",
+      "apple_capability": "LAContext Touch ID Face ID",
+      "alternative_sdk": "BiometricPrompt AndroidX",
+      "platform": "android",
+      "version": "v1.2.0",
+      "sdk_version": "biometric-1.2.0",
+      "status": "supported",
+      "evaluation_needed": false,
+      "approach": "native_api",
+      "native_option": true,
+      "fallback_sdk": null,
+      "adoption_status": "adopted",
+      "evaluation_criteria": [
+        "Fingerprint face authentication",
+        "BiometricPrompt API compatibility",
+        "No document text logging"
+      ],
+      "documentation_url": "https://developer.android.com/guide/topics/ui/biometric"
+    },
+    {
+      "apple_framework": "Network (NWListener, NWConnection)",
+      "apple_capability": "NWListener Bonjour advertisement NWConnection receive",
+      "alternative_sdk": "OkHttp mDNS Android",
+      "platform": "android",
+      "version": "v11.0.0",
+      "sdk_version": "okhttp-11.0.0",
+      "status": "supported",
+      "evaluation_needed": false,
+      "approach": "platform_sdk",
+      "native_option": true,
+      "fallback_sdk": null,
+      "adoption_status": "adopted",
+      "evaluation_criteria": [
+        "Bonjour mDNS discovery equivalence",
+        "Tcp socket connection handling",
+        "No document text in discovery payloads"
+      ],
+      "documentation_url": "https://developer.android.com/training/articles/optimizing-network"
+    },
+    {
+      "apple_framework": "SwiftData",
+      "apple_capability": "SwiftDataRecentsStore ModelContainer Query FetchDescriptor",
+      "alternative_sdk": "Room ViewModel Android SQL",
+      "platform": "android",
+      "version": "v2.3.0",
+      "sdk_version": "room-2.3.0",
+      "status": "plan-only",
+      "evaluation_needed": true,
+      "approach": "third_party",
+      "native_option": false,
+      "fallback_sdk": null,
+      "adoption_status": "planned",
+      "evaluation_criteria": [
+        "SQLite schema equivalence",
+        "Observability parity",
+        "Migration Room SwiftData"
+      ],
+      "documentation_url": "https://developer.android.com/jetpack/androidx/releases/room"
+    },
+    {
+      "apple_framework": "WidgetKit",
+      "apple_capability": "Today WidgetKit intents timeline provider",
+      "alternative_sdk": "AppWidgetProvider AppWidgetManager AndroidX",
+      "platform": "android",
+      "version": "v1.0.0",
+      "sdk_version": "appwidget-1.0.0",
+      "status": "supported",
+      "evaluation_needed": false,
+      "approach": "native_api",
+      "native_option": true,
+      "fallback_sdk": null,
+      "adoption_status": "adopted",
+      "evaluation_criteria": [
+        "AppWidgetProvider parity",
+        "RemoteViews equivalence",
+        "Update cycle alignment"
+      ],
+      "documentation_url": "https://developer.android.com/guide/topics/appwidget"
+    },
+    {
+      "apple_framework": "Metal",
+      "apple_capability": "MTLCreateSystemDefaultDevice GPU compute MetalFX upscaling",
+      "alternative_sdk": "Vulkan Android",
+      "platform": "android",
+      "version": "v1.3.0",
+      "sdk_version": "vulkan-1.3",
+      "status": "supported",
+      "evaluation_needed": false,
+      "approach": "native_api",
+      "native_option": true,
+      "fallback_sdk": null,
+      "adoption_status": "adopted",
+      "evaluation_criteria": [
+        "GPU device initialization equivalence",
+        "Compute shader compilation",
+        "No OpenGL dependency"
+      ],
+      "documentation_url": "https://developer.android.com/ndk/guides/graphics/vulkan"
+    },
+    {
+      "apple_framework": "Metal",
+      "apple_capability": "MTLCreateSystemDefaultDevice GPU compute MetalFX upscaling",
+      "alternative_sdk": "Direct3D 12 Windows",
+      "platform": "windows",
+      "version": "v1.3.0",
+      "sdk_version": "dx12-1.3",
+      "status": "supported",
+      "evaluation_needed": false,
+      "approach": "native_api",
+      "native_option": true,
+      "fallback_sdk": null,
+      "adoption_status": "adopted",
+      "evaluation_criteria": [
+        "DX12 device initialization",
+        "Command queue submission",
+        "Swap chain management"
+      ],
+      "documentation_url": "https://learn.microsoft.com/windows/win32/direct3d12/device-management"
+    },
+    {
+      "apple_framework": "FoundationModels",
+      "apple_capability": "local LLM document Q&A availability-gated page summary",
+      "alternative_sdk": "Google ML Kit GenAI Android",
+      "platform": "android",
+      "version": "v1.2.0-rc1",
+      "sdk_version": "genai-1.2.0-rc1",
+      "status": "plan-only",
+      "evaluation_needed": true,
+      "approach": "third_party",
+      "native_option": false,
+      "fallback_sdk": null,
+      "adoption_status": "planned",
+      "evaluation_criteria": [
+        "Local model execution",
+        "Memory budget",
+        "Opt-in privacy gates"
+      ],
+      "documentation_url": "https://developers.google.com/ml-kit/genai/overview"
+    },
+    {
+      "apple_framework": "FoundationModels",
+      "apple_capability": "local LLM document Q&A availability-gated page summary",
+      "alternative_sdk": "ONNX Runtime DirectML Windows",
+      "platform": "windows",
+      "version": "v1.19.0",
+      "sdk_version": "onnx-1.19.0",
+      "status": "plan-only",
+      "evaluation_needed": true,
+      "approach": "native_api",
+      "native_option": true,
+      "fallback_sdk": null,
+      "adoption_status": "planned",
+      "evaluation_criteria": [
+        "Hardware acceleration DirectML",
+        "Model download opt-in",
+        "No cloud default"
+      ],
+      "documentation_url": "https://onnxruntime.ai/docs/"
     }
   ]
 }

@@ -5,19 +5,29 @@
   "type": "object",
   "required": [
     "version",
-    "alternatives",
-    "last_updated"
+    "last_updated",
+    "apple_reference",
+    "native_first_policy",
+    "alternatives"
   ],
   "additionalProperties": false,
   "properties": {
     "version": {
       "type": "string",
-      "description": "Semantic version of this alternatives specification (e.g., \"0.1.0\", \"0.2.0-beta\")."
+      "description": "Semantic version of this alternatives specification (e.g., \"0.2.0\")."
     },
     "last_updated": {
       "type": "string",
       "format": "date-time",
       "description": "ISO 8601 timestamp when this alternatives specification was last updated."
+    },
+    "apple_reference": {
+      "type": "string",
+      "description": "Apple parity contract this mapping responds to."
+    },
+    "native_first_policy": {
+      "type": "string",
+      "description": "Human-readable rule describing that native/OS/platform APIs are preferred, with third-party SDKs only as fallback."
     },
     "alternatives": {
       "type": "array",
@@ -31,7 +41,9 @@
           "platform",
           "version",
           "status",
-          "evaluation_needed"
+          "evaluation_needed",
+          "approach",
+          "native_option"
         ],
         "additionalProperties": false,
         "properties": {
@@ -41,50 +53,67 @@
           },
           "apple_capability": {
             "type": "string",
-            "description": "Detailed capability name (e.g., \"PaperKit\", \"Vision\", \"MetalFX\")"
+            "description": "Detailed capability name (e.g., \"PDFKit\", \"Vision\", \"MetalFX\")."
           },
           "alternative_sdk": {
             "type": "string",
-            "description": "Official alternative SDK or API for this capability on non-Apple platforms"
+            "description": "Official or best-available alternative SDK/API for this capability on the target platform."
           },
           "platform": {
             "type": "string",
             "enum": ["android", "linux", "windows"],
-            "description": "Target platform for the alternative SDK"
+            "description": "Target platform for the alternative SDK."
           },
           "version": {
             "type": "string",
-            "description": "Version of the alternative SDK/API (e.g., \"v1.2.3\", \"v0.9.0\")"
+            "description": "Version of the alternative SDK/API pinned at audit time."
           },
-          "sdk_version": {
+          "version_source": {
             "type": "string",
-            "description": "Specific SDK version that implements this alternative (e.g., \"v0.9.0\", \"v0.10.0-rc1\")"
+            "description": "Where the version was resolved from (e.g., package manager, release tag, OS build)."
           },
           "status": {
             "type": "string",
             "enum": ["supported", "plan-only", "documented-limitation", "external-gate"],
-            "description": "Implementation status of the alternative on the target platform"
+            "description": "Implementation status of the alternative on the target platform."
           },
           "evaluation_needed": {
             "type": "boolean",
-            "description": "Whether a dedicated evaluation effort is required before this alternative can be considered viable"
+            "description": "Whether a dedicated evaluation effort is required before this alternative can be considered viable."
+          },
+          "approach": {
+            "type": "string",
+            "enum": ["native_api", "platform_sdk", "third_party"],
+            "description": "native_api = OS-provided; platform_sdk = first-party vendor SDK (AndroidX, WinUI, .NET); third_party = external library."
+          },
+          "native_option": {
+            "type": "boolean",
+            "description": "True when a first-party/native API exists and must be preferred over a third-party fallback."
+          },
+          "fallback_sdk": {
+            "type": "string",
+            "description": "Optional third-party fallback when no native option exists."
           },
           "adoption_status": {
             "type": "string",
             "enum": ["planned", "in_progress", "evaluated", "adopted", "rejected"],
-            "description": "Current status of adoption effort"
+            "description": "Current status of adoption effort."
           },
           "evaluation_criteria": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "Criteria needed to evaluate this alternative for adoption"
+            "description": "Criteria needed to evaluate this alternative for adoption."
           },
           "documentation_url": {
             "type": "string",
             "format": "uri",
-            "description": "URL to documentation or proof-of-concept for this alternative"
+            "description": "URL to official documentation for this alternative."
+          },
+          "notes": {
+            "type": "string",
+            "description": "Short rationale or constraint note."
           }
         }
       }
