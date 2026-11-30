@@ -73,12 +73,31 @@ public final class SavedRecentRecord {
     public var fileName: String
     public var pageCount: Int
     public var lastOpened: Date
+    public var bookmarkData: Data?
 
-    public init(path: String, fileName: String, pageCount: Int, lastOpened: Date = .now) {
+    public init(
+        path: String,
+        fileName: String,
+        pageCount: Int,
+        lastOpened: Date = .now,
+        bookmarkData: Data? = nil
+    ) {
         self.path = path
         self.fileName = fileName
         self.pageCount = pageCount
         self.lastOpened = lastOpened
+        self.bookmarkData = bookmarkData
+    }
+
+    public func resolveSecurityScopedURL() -> URL? {
+        guard let bookmarkData else { return URL(fileURLWithPath: path) }
+        var isStale = false
+        return try? URL(
+            resolvingBookmarkData: bookmarkData,
+            options: [.withSecurityScope],
+            relativeTo: nil,
+            bookmarkDataIsStale: &isStale
+        )
     }
 }
 
@@ -100,18 +119,32 @@ public enum SwiftDataRecentsStore {
         in container: ModelContainer,
         path: String,
         fileName: String,
-        pageCount: Int
+        pageCount: Int,
+        securityScopedBookmark: Data? = nil
     ) throws {
         let context = container.mainContext
         let descriptor = FetchDescriptor<SavedRecentRecord>(
             predicate: #Predicate { $0.path == path }
         )
+        let bookmark = securityScopedBookmark ?? (try? URL(fileURLWithPath: path).bookmarkData(
+            options: [.withSecurityScope],
+            includingResourceValuesForKeys: nil,
+            relativeTo: nil
+        ))
         if let existing = try context.fetch(descriptor).first {
             existing.fileName = fileName
             existing.pageCount = pageCount
             existing.lastOpened = .now
+            if let bookmark { existing.bookmarkData = bookmark }
         } else {
-            context.insert(SavedRecentRecord(path: path, fileName: fileName, pageCount: pageCount))
+            context.insert(
+                SavedRecentRecord(
+                    path: path,
+                    fileName: fileName,
+                    pageCount: pageCount,
+                    bookmarkData: bookmark
+                )
+            )
         }
         try context.save()
     }

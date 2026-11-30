@@ -314,5 +314,5 @@ Evaluate an xtask-only maintained YAML parser replacement with typed `BudgetFile
 
 ---
 
-- [ ] **Track: macOS Official Apple APIs & Searchable PDFs**
-*Link: [./tracks/track-CD-apple-official-apis-macos/](./tracks/track-CD-apple-official-apis-macos/)*
+- [x] **Track: macOS Official Apple APIs & Searchable PDFs**
+*Link: [./archive/track-CD-apple-official-apis-macos/](./archive/track-CD-apple-official-apis-macos/)*
