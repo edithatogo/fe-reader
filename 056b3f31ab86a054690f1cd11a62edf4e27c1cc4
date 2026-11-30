@@ -1,0 +1,6 @@
+Conductor-Track: track-CD-apple-official-apis-macos
+Conductor-Phase: CD4
+Conductor-Task: keychain-signing-review
+Review: conductor-review passed
+Validation: cargo clippy -- -D warnings + cargo test + swift test + swiftc + conductor_lifecycle_check.py
+CI: pending
