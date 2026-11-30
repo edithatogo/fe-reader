@@ -6,11 +6,11 @@ Reader
 
 ## Scope
 
-- Tauri shell
-- Svelte viewer
-- annotation overlay
-- mobile native wrappers
-- document UX
+- Tauri v2 shell (macOS, Windows, Linux, Android, iOS)
+- Svelte viewer backed by EmbedPDF (`@embedpdf/viewer-svelte`) wired to Rust core
+- Annotation and review overlays routed through `OperationIntent` / `PatchPlan`
+- Thin native OS wrappers (QuickLook, Explorer preview, D-Bus, Android Intents, iOS App Intents/Files) via `fe_reader_uniffi` / `fe_reader_c_abi`
+- Accessible document UX (WCAG 2.2 keyboard & screen-reader parity)
 
 ## Contract files
 

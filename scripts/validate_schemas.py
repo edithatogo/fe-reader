@@ -5,10 +5,7 @@ import os
 import pathlib
 import sys
 
-try:
-    import jsonschema  # type: ignore
-except Exception:
-    jsonschema = None
+import jsonschema  # type: ignore
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--strict", action="store_true", help="Fail if jsonschema is unavailable")
@@ -26,8 +23,7 @@ failures = []
 for path in sorted((root / "schemas").glob("*.schema.json")):
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        if jsonschema is not None:
-            jsonschema.validators.validator_for(data).check_schema(data)
+        jsonschema.validators.validator_for(data).check_schema(data)
     except Exception as exc:
         failures.append((path, exc))
 
