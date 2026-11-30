@@ -1,0 +1,82 @@
+{
+  "contract": "apple_platform_parity",
+  "version": "0.1.0",
+  "platforms": ["macos", "ios", "ipados"],
+  "architecture_invariants": [
+    "fe_reader_core remains pure Rust with no UI, platform, renderer, AI, MCP, or plugin dependencies.",
+    "All mutations flow through FeOperationIntent -> PatchPlan -> Review/Policy -> Apply -> Verify -> AuditReceipt.",
+    "iOS and iPadOS cannot spawn external subprocesses; fe_reader_uniffi static/XCFramework linking is mandatory."
+  ],
+  "shared_swift_targets": {
+    "FeReaderShared": {
+      "platforms": ["macOS 14+", "iOS 17+", "iPadOS 17+"],
+      "modules": [
+        "DocumentFormatSupport (DocumentConversionKind, MarkdownHtmlRenderer, LinkSafetyInspector, LocalReviewPacket)",
+        "SwiftDataRecentsStore",
+        "KeychainSigningKeyStore"
+      ]
+    }
+  },
+  "framework_parity_matrix": {
+    "direct_1_to_1": [
+      "PDFKit",
+      "Vision (VNRecognizeTextRequest, VNDetectBarcodesRequest, VNDetectDocumentSegmentationRequest)",
+      "CoreImage",
+      "WebKit (WKWebView.createPDF)",
+      "UniformTypeIdentifiers",
+      "NaturalLanguage (NLTagger)",
+      "Translation",
+      "CoreSpotlight",
+      "CryptoKit",
+      "Security",
+      "CryptoTokenKit (TKTokenWatcher)",
+      "LocalAuthentication",
+      "Network (NWListener, NWConnection)",
+      "AppIntents",
+      "TipKit",
+      "SwiftData",
+      "WidgetKit",
+      "Speech",
+      "Metal",
+      "MetalFX",
+      "FoundationModels"
+    ],
+    "host_adapted": [
+      {
+        "capability": "Window & File Shell",
+        "macos": "AppKit (NSOpenPanel, NSSavePanel, NSAlert, NSImage)",
+        "ios_ipados": "UIKit (UIDocumentBrowserViewController, UIDocumentPickerViewController, UIAlertController, UIImage)"
+      },
+      {
+        "capability": "Quick Look Preview",
+        "macos": "QuickLookUI (QLPreviewPanel)",
+        "ios_ipados": "QuickLook (QLPreviewController)"
+      },
+      {
+        "capability": "Live Text & Document Scan",
+        "macos": "VisionKit (ImageAnalysisOverlayView) + ImageCaptureCore (ICScannerDevice)",
+        "ios_ipados": "VisionKit (ImageAnalysisInteraction + VNDocumentCameraViewController)"
+      },
+      {
+        "capability": "Freehand Ink & Apple Pencil",
+        "macos": "FreehandInkNSView / PaperKit",
+        "ios_ipados": "PencilKit (PKCanvasView + PKToolPicker)"
+      },
+      {
+        "capability": "Power/Thermal Background Scheduling",
+        "macos": "Foundation (NSBackgroundActivityScheduler)",
+        "ios_ipados": "BackgroundTasks (BGAppRefreshTaskRequest, BGProcessingTaskRequest)"
+      },
+      {
+        "capability": "Rust Core Execution ABI",
+        "macos": "fe-reader CLI (Process) -> migrating to fe_reader_c_abi / fe_reader_uniffi",
+        "ios_ipados": "fe_reader_uniffi XCFramework (mandatory in-process ABI)"
+      }
+    ]
+  },
+  "ipados_enhancements": [
+    "Multi-window UIScene / WindowGroup for side-by-side PDF + Markdown source preview",
+    "Apple Pencil pressure/tilt ink markup via PKCanvasView + PKToolPicker",
+    "Stage Manager & UIDropInteraction drag-and-drop for .pdf, .md, .docx, .rtf, and images"
+  ]
+}
