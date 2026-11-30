@@ -1,0 +1,1 @@
+{"track":"track-CE-frontier-apple-kits-macos","phase":"CE4","task":"scanner-capture-nwconnection-a11y","validation":"swiftc -warnings-as-errors + swift test (6/6) + macos_ui_conformance_check.py + conductor_lifecycle_check.py"}
