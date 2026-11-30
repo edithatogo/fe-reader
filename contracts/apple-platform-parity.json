@@ -1,7 +1,15 @@
 {
   "contract": "apple_platform_parity",
-  "version": "0.1.0",
+  "version": "0.1.1",
+  "contract_status": "target_architecture_with_known_gaps",
   "platforms": ["macos", "ios", "ipados"],
+  "implementation_status": {
+    "macos": "reference-shell",
+    "ios": "plan-only-scaffold",
+    "ipados": "plan-only-scaffold",
+    "gap_analysis": "conductor/tracks/track-CG-apple-platform-abi-parity-remediation/gap-analysis.md",
+    "follow_up_track": "track-CG-apple-platform-abi-parity-remediation"
+  },
   "architecture_invariants": [
     "fe_reader_core remains pure Rust with no UI, platform, renderer, AI, MCP, or plugin dependencies.",
     "All mutations flow through FeOperationIntent -> PatchPlan -> Review/Policy -> Apply -> Verify -> AuditReceipt.",

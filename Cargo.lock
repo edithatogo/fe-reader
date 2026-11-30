@@ -1276,7 +1276,11 @@ dependencies = [
 name = "fe_reader_c_abi"
 version = "0.1.0"
 dependencies = [
+ "fe_reader_accessibility",
  "fe_reader_core",
+ "fe_reader_metadata",
+ "fe_reader_pdf_model",
+ "serde_json",
 ]
 
 [[package]]

@@ -7,11 +7,11 @@
 - [x] Enable `Vision` `VNDetectDocumentSegmentationRequest` (deskew/crop photographed imports) and `VisionKit` (`ImageAnalysisOverlayView` / `ImageAnalyzer`) Live Text & data detectors on rendered/scanned PDF pages.
 - [x] Add `ImageCaptureCore` scanner discovery (`ICDeviceBrowser`) and `TipKit` contextual feature tips.
 - [x] Add `LinkSecurity` / `LinkSafetyInspector` URI inspection warning before opening external links from PDFs.
-- [ ] Migrate `runCli` `Process` calls (`inspect`, `metadata`, `lab`, `accessibility`, `scrub`) to in-process `fe_reader_ffi` / `fe_reader_c_abi` (deferred pending Rust C-ABI expansion + API compatibility snapshot).
+- [x] Migrate `runCli` `Process` calls (`inspect`, `metadata`, `lab`, `accessibility`, `scrub`) to in-process `fe_reader_c_abi` read-only/plan-only JSON exports (ABI `0.2.0`, additive preview) with bundled-CLI fallback only when the dylib is absent.
 
 ## Phase CE2: Hardware Token Signing, PaperKit & BackgroundTasks (Depends on CE1)
 - [x] Add `CryptoTokenKit` (`TKTokenWatcher`) hardware-token identity discovery for `KeychainCmsSigner`.
-- [ ] Add `PaperKit` vector/callout markup overlay committed via `PatchPlan -> Apply -> Verify -> AuditReceipt` (compile-probed via `#if canImport(PaperKit)`).
+- [x] Add `PaperKit` vector/callout markup overlay committed via `PatchPlan -> Apply -> Verify -> AuditReceipt` (compile-probed via `#if canImport(PaperKit)`, plan/model in `FeReaderShared/PaperMarkupPlan.swift`, UI gated to macOS 26).
 - [x] Add `BackgroundTasks` + thermal/low-power budget check for offline batch OCR/optimization (`Track AC`).
 
 ## Phase CE3: Frontier AI & Beyond-Frontier Spatial/Graphics (Opt-In, Gated by `Track AH` & `AGENTS.md`)
@@ -23,4 +23,7 @@
 - [x] Extend `CryptoTokenKit` (`TKTokenWatcher`) with `SecItemCopyMatching` hardware identity (`kSecClassIdentity` + `kSecAttrTokenID`) lookup for `KeychainCmsSigner`.
 - [x] Expand `FeReaderSharedTests` coverage for `MarkdownHtmlRenderer`, `LinkSafetyInspector`, and `LocalReviewPacket` edge cases (6 unit tests passing) and add accessibility identifiers for XCUITest readiness.
 - [x] End-to-end `ICScannerDevice` capture session (`ImageCaptureCore` `ICScannerDeviceDelegate`) + `NWConnection` JSON review-packet receiver (`Network`).
-- [ ] External release gate: bundle `fe-reader` CLI + extensions (`Thumbnail`, `Widget`, `XPCWorker`) into a hardened-runtime, Developer ID-signed, Apple-notarized `.app` / `.dmg`.
+- [ ] External release gate: bundle `fe-reader` CLI + extensions (`Thumbnail`, `Widget`, `XPCWorker`) into a hardened-runtime, Developer ID-signed, Apple-notarized `.app` / `.dmg`. Evidence: `scripts/package_macos_app.sh` assembles the shell/XPC bundle and writes `target/release-evidence/macos-packaging-ce4.json`; blocked on Developer ID identity, notary profile and Xcode-generated Thumbnail/Widget `.appex` bundles (no valid codesigning identities on this host).
+
+## Phase CE5: Review Fixes
+- [x] Apply review suggestions: valid C ABI contract JSON test, macOS 14.4 translation availability guard, PaperKit payload digest verification, and API compatibility notes.

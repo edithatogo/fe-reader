@@ -33,7 +33,8 @@ jobs:
       - run: cargo run -p fe_reader_cli -- doctor
       - run: cargo check -p fe_reader_cli --target x86_64-apple-darwin
       - run: python3 scripts/macos_ui_conformance_check.py
-      - run: swiftc -warnings-as-errors -parse-as-library -framework AppKit -framework CryptoKit -framework Foundation -framework PDFKit -o /tmp/fe-reader-ci-check native/macos/FeReaderNativeApp.swift
+      - run: swift test --package-path native/macos
+      - run: swiftc -warnings-as-errors -parse-as-library -module-name FeReader -framework AppKit -framework CryptoKit -framework Foundation -framework PDFKit -framework Security -framework WebKit -o /tmp/fe-reader-ci-check native/macos/Sources/FeReaderShared/*.swift native/macos/FeReaderNativeApp.swift
 
   windows:
     runs-on: windows-latest

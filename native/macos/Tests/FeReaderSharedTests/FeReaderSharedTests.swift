@@ -92,4 +92,131 @@ final class FeReaderSharedTests: XCTestCase {
         let decoded = try JSONDecoder().decode(LocalReviewPacket.self, from: data)
         XCTAssertEqual(decoded, packet)
     }
+
+    func testMarkupPlanRequiresReviewAndHashesInputs() throws {
+        let pdf = FileManager.default.temporaryDirectory
+            .appendingPathComponent("fe-markup-plan-\(UUID().uuidString).pdf")
+        try Data("%PDF-1.7\nmarkup fixture\n".utf8).write(to: pdf)
+        defer { try? FileManager.default.removeItem(at: pdf) }
+
+        let plan = try MarkupPatchPlan.draft(
+            documentPath: pdf.path,
+            pageIndex: 2,
+            rect: MarkupRect(x1: 300, y1: 700, x2: 72, y2: 500),
+            contents: "  Review this callout  ",
+            markupData: Data("paperkit-vector".utf8)
+        )
+
+        XCTAssertTrue(plan.requiresReview)
+        XCTAssertFalse(plan.approvedForApply)
+        XCTAssertEqual(plan.pageIndex, 2)
+        XCTAssertEqual(plan.contents, "Review this callout")
+        XCTAssertEqual(plan.rect.x1, 72)
+        XCTAssertEqual(plan.rect.y2, 700)
+        XCTAssertEqual(plan.documentSha256.count, 64)
+        XCTAssertEqual(plan.markupDigest.count, 64)
+        XCTAssertTrue(plan.planId.hasPrefix("paperkit-markup-"))
+    }
+
+    func testMarkupPlanRejectsEmptyContentsAndBounds() throws {
+        let pdf = FileManager.default.temporaryDirectory
+            .appendingPathComponent("fe-markup-invalid-\(UUID().uuidString).pdf")
+        try Data("%PDF-1.7\n".utf8).write(to: pdf)
+        defer { try? FileManager.default.removeItem(at: pdf) }
+
+        XCTAssertThrowsError(
+            try MarkupPatchPlan.draft(
+                documentPath: pdf.path,
+                pageIndex: 0,
+                rect: MarkupRect(x1: 10, y1: 10, x2: 20, y2: 20),
+                contents: "   ",
+                markupData: Data()
+            )
+        )
+        XCTAssertThrowsError(
+            try MarkupPatchPlan.draft(
+                documentPath: pdf.path,
+                pageIndex: 0,
+                rect: MarkupRect(x1: 10, y1: 10, x2: 10, y2: 10),
+                contents: "Callout",
+                markupData: Data()
+            )
+        )
+    }
+
+    func testMarkupCommitVerifiesPlanIdAndReceiptStatus() throws {
+        let pdf = FileManager.default.temporaryDirectory
+            .appendingPathComponent("fe-markup-commit-\(UUID().uuidString).pdf")
+        try Data("%PDF-1.7\nmarkup fixture\n".utf8).write(to: pdf)
+        defer { try? FileManager.default.removeItem(at: pdf) }
+
+        let plan = try MarkupPatchPlan.draft(
+            documentPath: pdf.path,
+            pageIndex: 0,
+            rect: MarkupRect(x1: 72, y1: 500, x2: 300, y2: 560),
+            contents: "Callout",
+            markupData: Data("markup".utf8)
+        )
+        let envelope = """
+        {
+          "summary": "Added FreeText annotation on page 0",
+          "receipt": {
+            "receipt_id": "receipt-1",
+            "plan_id": "\(plan.planId)",
+            "verification_status": "passed",
+            "summary": "Added FreeText annotation on page 0",
+            "document_fingerprint_after": { "sha256_hex": "abc123", "byte_len": 42 }
+          },
+          "fingerprint_after": { "sha256_hex": "abc123", "byte_len": 42 }
+        }
+        """
+        let result = try MarkupCommitCoordinator.commit(
+            plan: plan,
+            outputPath: "/tmp/out.pdf",
+            approvalToken: "approved-plan",
+            runner: { args in
+                XCTAssertTrue(args.contains(plan.planId))
+                XCTAssertTrue(args.contains("--approval-token"))
+                return MarkupCommandResult(exitCode: 0, stdout: envelope, stderr: "")
+            }
+        )
+        XCTAssertEqual(result.receipt.planId, plan.planId)
+        XCTAssertEqual(result.receipt.verificationStatus, "passed")
+    }
+
+    func testMarkupCommitRejectsMissingApprovalAndStaleDocument() throws {
+        let pdf = FileManager.default.temporaryDirectory
+            .appendingPathComponent("fe-markup-stale-\(UUID().uuidString).pdf")
+        try Data("%PDF-1.7\noriginal\n".utf8).write(to: pdf)
+        defer { try? FileManager.default.removeItem(at: pdf) }
+        let plan = try MarkupPatchPlan.draft(
+            documentPath: pdf.path,
+            pageIndex: 0,
+            rect: MarkupRect(x1: 10, y1: 10, x2: 50, y2: 50),
+            contents: "Callout",
+            markupData: Data("markup".utf8)
+        )
+        XCTAssertThrowsError(
+            try MarkupCommitCoordinator.commit(
+                plan: plan,
+                outputPath: "/tmp/out.pdf",
+                approvalToken: "",
+                runner: { _ in MarkupCommandResult(exitCode: 0, stdout: "", stderr: "") }
+            )
+        ) { error in
+            XCTAssertEqual(error as? MarkupCommitError, .missingApprovalToken)
+        }
+
+        try Data("%PDF-1.7\nchanged\n".utf8).write(to: pdf)
+        XCTAssertThrowsError(
+            try MarkupCommitCoordinator.commit(
+                plan: plan,
+                outputPath: "/tmp/out.pdf",
+                approvalToken: "approved-plan",
+                runner: { _ in MarkupCommandResult(exitCode: 0, stdout: "", stderr: "") }
+            )
+        ) { error in
+            XCTAssertEqual(error as? MarkupCommitError, .staleDocument)
+        }
+    }
 }

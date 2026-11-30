@@ -324,6 +324,12 @@ enum Command {
         /// Explicit approval token required to apply the mutation.
         #[arg(long)]
         approval_token: String,
+        /// Approved patch plan identifier recorded in the audit receipt.
+        #[arg(long, default_value = "cli-annotate")]
+        plan_id: String,
+        /// Optional PaperKit markup payload preserved on the annotation.
+        #[arg(long)]
+        markup_file: Option<String>,
         /// Optional 64-hex Ed25519 secret key used to sign the receipt envelope.
         #[arg(long)]
         sign_key_hex: Option<String>,
@@ -1424,11 +1430,18 @@ fn run_cli() -> Result<()> {
             contents,
             rect,
             approval_token,
+            plan_id,
+            markup_file,
             sign_key_hex,
             json,
         } => {
             let summary = WorkflowFacade::inspect(&path)?;
             let sign_key_bytes = parse_sign_key_hex(sign_key_hex)?;
+            let paper_markup = markup_file
+                .as_deref()
+                .map(std::fs::read)
+                .transpose()
+                .map_err(|err| anyhow::anyhow!("failed to read --markup-file: {err}"))?;
             let coords: Vec<f64> = rect
                 .split(',')
                 .map(|s| s.trim().parse::<f64>())
@@ -1442,13 +1455,14 @@ fn run_cli() -> Result<()> {
                     input_path: PathBuf::from(&path),
                     output_path: PathBuf::from(&output),
                     expected_sha256_hex: summary.fingerprint.sha256_hex,
-                    plan_id: "cli-annotate".into(),
+                    plan_id,
                     approval_token,
                     page_index: page,
                     subtype,
                     contents,
                     rect: [coords[0], coords[1], coords[2], coords[3]],
                     write_mode: fe_reader_core::WriteMode::FullRewrite,
+                    paper_markup,
                     sign_key_bytes,
                 })?;
             if json {
