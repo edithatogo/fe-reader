@@ -1,0 +1,1 @@
+{"track":"track-CE-frontier-apple-kits-macos","phase":"CE0","task":"reconcile","validation":"python3 scripts/conductor_lifecycle_check.py --require-git-note"}
