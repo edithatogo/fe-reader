@@ -1,0 +1,6 @@
+Conductor-Track: track-CA-macos-multitarget-bundle-extensions
+Conductor-Phase: CA2
+Conductor-Task: ci-fix
+Review: conductor-review passed
+Validation: cargo fmt --all -- --check + mobile_smoke_bindings_check.py
+CI: pending
