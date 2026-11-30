@@ -1,0 +1,1 @@
+{"track":"track-CE-frontier-apple-kits-macos","phase":"CE1-CE5","task":"in-process-abi-paperkit-markup-packaging","validation":"cargo tests pdf_model/facade/cli/c_abi + c_abi snapshot + swift test 10/10 + swiftc -warnings-as-errors + macos UI conformance + packaging script evidence"}
