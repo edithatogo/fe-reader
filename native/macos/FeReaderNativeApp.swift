@@ -488,6 +488,7 @@ final class AppState: ObservableObject {
     @Published var hardwareTokenSummary: String = "Not probed"
     @Published var frontierKitSummary: String = ""
     @Published var enableLocalPeerReview: Bool = false
+    @Published var receivedReviewPacketStatus: String = ""
     private var scannerBrowser: ScannerBrowserCoordinator?
     private var peerListener: NWListener?
     private var backgroundScheduler: NSBackgroundActivityScheduler?
@@ -1424,16 +1425,39 @@ final class AppState: ObservableObject {
 
     func discoverScanners() {
         if scannerBrowser == nil {
-            scannerBrowser = ScannerBrowserCoordinator { [weak self] names in
-                Task { @MainActor [weak self] in
-                    self?.discoveredScanners = names
-                    self?.statusText = names.isEmpty
-                        ? "ImageCaptureCore: scanning for USB/network scanners…"
-                        : "ImageCaptureCore found \(names.count) scanner(s)"
+            scannerBrowser = ScannerBrowserCoordinator(
+                onUpdate: { [weak self] names in
+                    Task { @MainActor [weak self] in
+                        self?.discoveredScanners = names
+                        self?.statusText = names.isEmpty
+                            ? "ImageCaptureCore: scanning for USB/network scanners…"
+                            : "ImageCaptureCore found \(names.count) scanner(s)"
+                    }
+                },
+                onScanFile: { [weak self] scannedURL in
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        if scannedURL.pathExtension.lowercased() == "pdf" {
+                            self.openDocument(at: scannedURL)
+                        } else {
+                            let destURL = FileManager.default.temporaryDirectory
+                                .appendingPathComponent(scannedURL.deletingPathExtension().lastPathComponent + "-scan.pdf")
+                            self.convertImageToPDF(sourceURL: scannedURL, destURL: destURL)
+                        }
+                    }
+                },
+                onStatus: { [weak self] msg in
+                    Task { @MainActor [weak self] in
+                        self?.statusText = msg
+                    }
                 }
-            }
+            )
         }
         scannerBrowser?.start()
+    }
+
+    func scanFromScanner(named name: String) {
+        scannerBrowser?.requestScan(deviceName: name)
     }
 
     func inspectExternalLinksOnCurrentPage() {
@@ -1542,8 +1566,20 @@ final class AppState: ObservableObject {
                 let listener = try NWListener(using: .tcp)
                 let serviceName = Host.current().localizedName ?? "Fe Reader Mac"
                 listener.service = NWListener.Service(name: serviceName, type: "_fe-reader-rev._tcp")
-                listener.newConnectionHandler = { connection in
-                    connection.cancel()
+                listener.newConnectionHandler = { [weak self] connection in
+                    connection.start(queue: .main)
+                    connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, _, _ in
+                        if let data,
+                           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                           let docName = obj["documentName"] as? String {
+                            let pages = obj["pageCount"] as? Int ?? 0
+                            Task { @MainActor [weak self] in
+                                self?.receivedReviewPacketStatus = "Received review packet: \(docName) (\(pages)p)"
+                                self?.statusText = "Network: received review packet for \(docName)"
+                            }
+                        }
+                        connection.cancel()
+                    }
                 }
                 listener.start(queue: .main)
                 peerListener = listener
@@ -2182,8 +2218,11 @@ struct InspectorPanel: View {
                 )
                 HStack {
                     Button("Import → PDF…") { appState.convertFileToPDF() }
+                        .accessibilityIdentifier("fe.reader.importToPdf")
                     Button("Deskew Scan…") { appState.deskewScanImageToPDF() }
+                        .accessibilityIdentifier("fe.reader.deskewScan")
                     Button("Markdown…") { appState.openMarkdownPreviewPicker() }
+                        .accessibilityIdentifier("fe.reader.markdownPreview")
                         .sheet(isPresented: $appState.showMarkdownPreview) {
                             MarkdownPreviewSheet(appState: appState)
                         }
@@ -2197,11 +2236,15 @@ struct InspectorPanel: View {
                             LiveTextPreviewSheet(appState: appState)
                         }
                     Button("Scanners") { appState.discoverScanners() }
+                        .accessibilityIdentifier("fe.reader.discoverScanners")
                 }
                 if !appState.discoveredScanners.isEmpty {
                     ForEach(appState.discoveredScanners, id: \.self) { name in
-                        Text("Scanner: \(name)")
-                            .font(.caption)
+                        Button("Scan from \(name)") {
+                            appState.scanFromScanner(named: name)
+                        }
+                        .font(.caption)
+                        .buttonStyle(.link)
                     }
                 }
                 Button("PencilKit Markup…") { appState.showPencilKitMarkup = true }
@@ -2238,8 +2281,11 @@ struct InspectorPanel: View {
                 HStack {
                     Button("Inspect Links") { appState.inspectExternalLinksOnCurrentPage() }
                         .disabled(appState.document.phase != .open)
+                        .accessibilityIdentifier("fe.reader.inspectLinks")
                     Button("Tokens (PIV)") { appState.probeHardwareTokens() }
+                        .accessibilityIdentifier("fe.reader.probeTokens")
                     Button("Bg Budget") { appState.scheduleBackgroundMaintenance() }
+                        .accessibilityIdentifier("fe.reader.bgBudget")
                 }
                 if !appState.inspectedLinks.isEmpty {
                     ForEach(Array(appState.inspectedLinks.prefix(8).enumerated()), id: \.offset) { _, link in
@@ -2253,11 +2299,16 @@ struct InspectorPanel: View {
                 Text("Tokens: \(appState.hardwareTokenSummary)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Toggle("Opt-in Local Peer Review (Multipeer)", isOn: $appState.enableLocalPeerReview)
+                Toggle("Opt-in Local Peer Review (Network)", isOn: $appState.enableLocalPeerReview)
                     .font(.caption)
                     .onChange(of: appState.enableLocalPeerReview) { _, enabled in
                         appState.toggleLocalPeerReview(enabled: enabled)
                     }
+                if !appState.receivedReviewPacketStatus.isEmpty {
+                    Text(appState.receivedReviewPacketStatus)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 HStack {
                     Button("Probe Frontier Kits") { appState.probeFrontierCapabilities() }
                 }
@@ -2615,13 +2666,22 @@ enum InProcessAbiBridge {
     }
 }
 
-final class ScannerBrowserCoordinator: NSObject, ICDeviceBrowserDelegate {
+final class ScannerBrowserCoordinator: NSObject, ICDeviceBrowserDelegate, ICScannerDeviceDelegate {
     private let browser = ICDeviceBrowser()
     private let onUpdate: ([String]) -> Void
-    private var devices: [String] = []
+    private let onScanFile: (URL) -> Void
+    private let onStatus: (String) -> Void
+    private var devicesByName: [String: ICScannerDevice] = [:]
+    private var pendingScanDeviceName: String?
 
-    init(onUpdate: @escaping ([String]) -> Void) {
+    init(
+        onUpdate: @escaping ([String]) -> Void,
+        onScanFile: @escaping (URL) -> Void,
+        onStatus: @escaping (String) -> Void
+    ) {
         self.onUpdate = onUpdate
+        self.onScanFile = onScanFile
+        self.onStatus = onStatus
         super.init()
         browser.delegate = self
         browser.browsedDeviceTypeMask = ICDeviceTypeMask(
@@ -2631,24 +2691,84 @@ final class ScannerBrowserCoordinator: NSObject, ICDeviceBrowserDelegate {
 
     func start() {
         browser.start()
-        onUpdate(devices)
+        onUpdate(devicesByName.keys.sorted())
+    }
+
+    func requestScan(deviceName: String) {
+        guard let scanner = devicesByName[deviceName] else {
+            onStatus("Scanner \(deviceName) is no longer available")
+            return
+        }
+        scanner.delegate = self
+        pendingScanDeviceName = deviceName
+        if scanner.hasOpenSession {
+            triggerScan(on: scanner)
+        } else {
+            onStatus("Opening ImageCaptureCore session on \(deviceName)…")
+            scanner.requestOpenSession()
+        }
+    }
+
+    private func triggerScan(on scanner: ICScannerDevice) {
+        scanner.transferMode = .fileBased
+        scanner.downloadsDirectory = FileManager.default.temporaryDirectory
+        scanner.documentName = "fe-reader-scan-\(Int(Date().timeIntervalSince1970))"
+        scanner.documentUTI = UTType.pdf.identifier
+        onStatus("Scanning from \(scanner.name ?? "scanner")…")
+        scanner.requestScan()
     }
 
     func deviceBrowser(_ browser: ICDeviceBrowser, didAdd device: ICDevice, moreComing: Bool) {
-        let label = device.name ?? "Unnamed Scanner"
-        if !devices.contains(label) {
-            devices.append(label)
+        if let scanner = device as? ICScannerDevice {
+            let label = scanner.name ?? "Unnamed Scanner"
+            devicesByName[label] = scanner
         }
         if !moreComing {
-            onUpdate(devices)
+            onUpdate(devicesByName.keys.sorted())
         }
     }
 
     func deviceBrowser(_ browser: ICDeviceBrowser, didRemove device: ICDevice, moreGoing: Bool) {
         let label = device.name ?? "Unnamed Scanner"
-        devices.removeAll { $0 == label }
+        devicesByName.removeValue(forKey: label)
         if !moreGoing {
-            onUpdate(devices)
+            onUpdate(devicesByName.keys.sorted())
+        }
+    }
+
+    func didRemove(_ device: ICDevice) {
+        let label = device.name ?? "Unnamed Scanner"
+        devicesByName.removeValue(forKey: label)
+        onUpdate(devicesByName.keys.sorted())
+    }
+
+    func device(_ device: ICDevice, didOpenSessionWithError error: (any Error)?) {
+        if let error {
+            onStatus("Scanner session error: \(error.localizedDescription)")
+            pendingScanDeviceName = nil
+            return
+        }
+        if let scanner = device as? ICScannerDevice,
+           (scanner.name ?? "Unnamed Scanner") == pendingScanDeviceName {
+            pendingScanDeviceName = nil
+            triggerScan(on: scanner)
+        }
+    }
+
+    func device(_ device: ICDevice, didCloseSessionWithError error: (any Error)?) {
+        if let error {
+            onStatus("Scanner closed with error: \(error.localizedDescription)")
+        }
+    }
+
+    func scannerDevice(_ scanner: ICScannerDevice, didScanTo url: URL) {
+        onStatus("Imported scan: \(url.lastPathComponent)")
+        onScanFile(url)
+    }
+
+    func scannerDevice(_ scanner: ICScannerDevice, didCompleteScanWithError error: (any Error)?) {
+        if let error {
+            onStatus("Scan failed: \(error.localizedDescription)")
         }
     }
 }

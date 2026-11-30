@@ -237,3 +237,25 @@ public enum LinkSafetyInspector {
         return parts.allSatisfy { Int($0).map { (0...255).contains($0) } ?? false }
     }
 }
+
+public struct LocalReviewPacket: Codable, Sendable, Equatable {
+    public let documentName: String
+    public let sha256Prefix: String
+    public let pageCount: Int
+    public let annotationCount: Int
+    public let timestampIso: String
+
+    public init(
+        documentName: String,
+        sha256Prefix: String,
+        pageCount: Int,
+        annotationCount: Int,
+        timestampIso: String
+    ) {
+        self.documentName = documentName
+        self.sha256Prefix = sha256Prefix
+        self.pageCount = pageCount
+        self.annotationCount = annotationCount
+        self.timestampIso = timestampIso
+    }
+}

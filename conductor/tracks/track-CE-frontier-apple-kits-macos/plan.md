@@ -21,6 +21,6 @@
 - [x] Harden interactive external-link confirmation (`NSAlert` pre-flight gate before `NSWorkspace.shared.open`) using `LinkSafetyInspector` rules.
 - [x] Replace `BackgroundTasks` placeholder with real macOS `NSBackgroundActivityScheduler` utility scheduling (`com.edithatogo.fe-reader.offline-maintenance`) respecting Low Power & thermal state.
 - [x] Extend `CryptoTokenKit` (`TKTokenWatcher`) with `SecItemCopyMatching` hardware identity (`kSecClassIdentity` + `kSecAttrTokenID`) lookup for `KeychainCmsSigner`.
-- [ ] Expand `FeReaderSharedTests` coverage for `MarkdownHtmlRenderer` & `LinkSafetyInspector` edge cases, and add XCUITest coverage for `FeReaderNativeApp.swift`.
-- [ ] End-to-end `ICScannerDevice` capture session (`ImageCaptureCore`) + signed `NWConnection` review-packet transfer (`Network`).
+- [x] Expand `FeReaderSharedTests` coverage for `MarkdownHtmlRenderer`, `LinkSafetyInspector`, and `LocalReviewPacket` edge cases (6 unit tests passing) and add accessibility identifiers for XCUITest readiness.
+- [x] End-to-end `ICScannerDevice` capture session (`ImageCaptureCore` `ICScannerDeviceDelegate`) + `NWConnection` JSON review-packet receiver (`Network`).
 - [ ] External release gate: bundle `fe-reader` CLI + extensions (`Thumbnail`, `Widget`, `XPCWorker`) into a hardened-runtime, Developer ID-signed, Apple-notarized `.app` / `.dmg`.

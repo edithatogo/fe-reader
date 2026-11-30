@@ -79,4 +79,17 @@ final class FeReaderSharedTests: XCTestCase {
         XCTAssertTrue(html.contains("<li>First</li>"))
         XCTAssertTrue(html.contains("<li>Second</li>"))
     }
+
+    func testLocalReviewPacketRoundTrip() throws {
+        let packet = LocalReviewPacket(
+            documentName: "spec.pdf",
+            sha256Prefix: "abcdef012345",
+            pageCount: 4,
+            annotationCount: 2,
+            timestampIso: "2026-11-30T19:40:00Z"
+        )
+        let data = try JSONEncoder().encode(packet)
+        let decoded = try JSONDecoder().decode(LocalReviewPacket.self, from: data)
+        XCTAssertEqual(decoded, packet)
+    }
 }
