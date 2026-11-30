@@ -9,8 +9,15 @@ Incorporate the remaining macOS 27.2 SDK frameworks (document/UX, security/hardw
 - **`WebKit` (`WKWebView`):** Currently wraps non-HTML text in `<pre>`-style `white-space:pre-wrap`; can natively render `.md` (via lightweight HTML/CSS), `.webarchive`, and `.svg` with local asset loading via `loadFileURL(_:allowingReadAccessTo:)` before `createPDF`.
 - **`PDFKit` + `AppKit` (`NSImage` / `PDFPage(image:)`):** Can ingest single- and multi-page `.tiff`, `.heic`, `.png`, `.jpg`, `.webp`, and `.gif` directly into multi-page PDFs.
 - **`Vision`:** Currently uses `VNRecognizeTextRequest` only; also supports `VNDetectDocumentSegmentationRequest` (auto-crop/deskew photographed pages) and `VNDetectBarcodesRequest` (QR/barcode extraction).
-- **`NaturalLanguage` (`NLTagger`):** Supports local named-entity recognition (`nameType`: personal names, places, organizations) to suggest redaction candidates.
 - **`QuickLookUI` (`QLPreviewPanel`):** Currently previews only the active PDF URL; can preview source/office/3D attachments (`.md`, `.docx`, `.xlsx`, `.pptx`, `.usdz`, `.rtf`, `.csv`) inside Fe Reader.
+
+## Existing Functions: Apple API / ABI Migration Guidance
+- **Migrate/Upgrade to Apple Frameworks (`FeReaderNativeApp.swift`):**
+  - `convertFileToPDF()` → Upgrade from `[.html, .plainText]` `<pre>` wrapper to multi-format `AppKit` (`NSAttributedString` for `.rtf`/`.rtfd`/`.doc`/`.docx`/`.odt`/`.webarchive`), `WebKit` (`.md`/`.html`/`.svg`), and `PDFKit` (`PDFPage(image:)` for `.png`/`.jpg`/`.heic`/`.tiff`/`.webp`/`.gif`).
+  - `openDocument(at:)` / `handleDrop(providers:)` → Route `.md`/`.markdown` files into a live `WKWebView` Markdown Source Previewer with one-click `createPDF`.
+  - `recognizeTextOnCurrentPage()` → Complement with `VNDetectBarcodesRequest` (QR/barcode extraction) and `VNDetectDocumentSegmentationRequest` (deskewed scan import).
+- **Keep in `fe_reader_core`, Migrate Transport ABI (`Process` → `fe_reader_ffi` UniFFI):**
+  - `inspectDocument()`, `inspectMetadata()`, `validateDocument()`, `auditAccessibility()`, `planMetadataScrub()`, `redactLiteralTerm()`, `rotateCurrentPage90()`, `deleteCurrentPage()` must **stay** in `fe_reader_core` to preserve `OperationIntent -> PatchPlan -> Verify -> AuditReceipt`; migrate their `runCli` `Process` invocations to in-process `fe_reader_ffi` (UniFFI Swift ABI) calls.
 
 ## Framework Roles & Value
 

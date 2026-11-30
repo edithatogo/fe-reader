@@ -20,4 +20,35 @@ final class FeReaderSharedTests: XCTestCase {
         let raw = try container.mainContext.fetch(FetchDescriptor<SavedRecentRecord>())
         XCTAssertNotNil(raw.first?.resolveSecurityScopedURL())
     }
+
+    func testDocumentConversionKindClassification() {
+        XCTAssertEqual(DocumentConversionKind.classify(fileExtension: "md"), .markdown)
+        XCTAssertEqual(DocumentConversionKind.classify(fileExtension: "DOCX"), .officeWord)
+        XCTAssertEqual(DocumentConversionKind.classify(fileExtension: "rtfd"), .richText)
+        XCTAssertEqual(DocumentConversionKind.classify(fileExtension: "odt"), .openDocument)
+        XCTAssertEqual(DocumentConversionKind.classify(fileExtension: "webarchive"), .webArchive)
+        XCTAssertEqual(DocumentConversionKind.classify(fileExtension: "heic"), .image)
+        XCTAssertEqual(DocumentConversionKind.classify(fileExtension: "svg"), .svg)
+    }
+
+    func testMarkdownHtmlRendererEscapesScriptAndRendersBlocks() {
+        let md = """
+        # Title <script>alert(1)</script>
+
+        - Item **bold** and `code`
+        - [Docs](https://example.com)
+
+        ```
+        let x = 1 < 2
+        ```
+        """
+        let html = MarkdownHtmlRenderer.renderDocument(markdown: md, title: "Spec")
+        XCTAssertFalse(html.contains("<script>"))
+        XCTAssertTrue(html.contains("<h1>Title &lt;script&gt;alert(1)&lt;/script&gt;</h1>"))
+        XCTAssertTrue(html.contains("<ul>"))
+        XCTAssertTrue(html.contains("<strong>bold</strong>"))
+        XCTAssertTrue(html.contains("<code>code</code>"))
+        XCTAssertTrue(html.contains("<a href=\"https://example.com\">Docs</a>"))
+        XCTAssertTrue(html.contains("<pre><code>\nlet x = 1 &lt; 2\n</code></pre>"))
+    }
 }
