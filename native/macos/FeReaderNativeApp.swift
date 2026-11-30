@@ -1,11 +1,13 @@
 import AppIntents
 import AppKit
+import CoreImage
 import CoreSpotlight
 import CryptoKit
 import Foundation
 #if canImport(FoundationModels)
 import FoundationModels
 #endif
+import ImageCaptureCore
 import LocalAuthentication
 import Metal
 import NaturalLanguage
@@ -13,9 +15,15 @@ import PDFKit
 import QuickLookUI
 import Security
 import SwiftUI
+#if canImport(TipKit)
+import TipKit
+#endif
 import Translation
 import UniformTypeIdentifiers
 import Vision
+#if canImport(VisionKit)
+import VisionKit
+#endif
 import WebKit
 
 // MARK: - Verification
@@ -165,6 +173,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         NSApp.registerServicesMenuSendTypes([], returnTypes: [.tiff, .png, .pdf])
+        #if canImport(TipKit)
+        if #available(macOS 14.0, *) {
+            try? Tips.configure()
+        }
+        #endif
     }
 
     @MainActor
@@ -450,6 +463,10 @@ final class AppState: ObservableObject {
     @Published var showMarkdownPreview: Bool = false
     @Published var markdownPreviewURL: URL?
     @Published var markdownPreviewHTML: String = ""
+    @Published var discoveredScanners: [String] = []
+    @Published var showLiveTextSheet: Bool = false
+    @Published var liveTextPageImage: NSImage?
+    private var scannerBrowser: ScannerBrowserCoordinator?
     @Published var inProcessAbiStatus: String = InProcessAbiBridge.probeSummary()
     @Published var metalDeviceName: String = MTLCreateSystemDefaultDevice()?.name ?? "Unavailable"
     @Published var inkStrokes: [[CGPoint]] = []
@@ -1298,6 +1315,103 @@ final class AppState: ObservableObject {
         }
     }
 
+    func deskewScanImageToPDF() {
+        let openPanel = NSOpenPanel()
+        openPanel.allowedContentTypes = [.png, .jpeg, .heic, .tiff]
+        openPanel.allowsMultipleSelection = false
+        openPanel.title = "Select Photographed Document or Receipt to Deskew → PDF"
+        guard openPanel.runModal() == .OK, let sourceURL = openPanel.url else { return }
+
+        let savePanel = NSSavePanel()
+        savePanel.allowedContentTypes = [.pdf]
+        savePanel.nameFieldStringValue = sourceURL.deletingPathExtension().lastPathComponent + "-deskewed.pdf"
+        savePanel.title = "Save Deskewed PDF As"
+        guard savePanel.runModal() == .OK, let destURL = savePanel.url else { return }
+
+        guard let ciInput = CIImage(contentsOf: sourceURL) else {
+            statusText = "Failed to load image for deskew"
+            return
+        }
+        statusText = "Detecting document edges via Vision…"
+        Task.detached(priority: .userInitiated) {
+            let request = VNDetectDocumentSegmentationRequest()
+            let handler = VNImageRequestHandler(ciImage: ciInput, options: [:])
+            var outputCI = ciInput
+            var corrected = false
+            do {
+                try handler.perform([request])
+                if let obs = request.results?.first {
+                    let extent = ciInput.extent
+                    func pt(_ p: CGPoint) -> CIVector {
+                        CIVector(x: extent.origin.x + p.x * extent.width, y: extent.origin.y + p.y * extent.height)
+                    }
+                    if let filter = CIFilter(name: "CIPerspectiveCorrection") {
+                        filter.setValue(ciInput, forKey: kCIInputImageKey)
+                        filter.setValue(pt(obs.topLeft), forKey: "inputTopLeft")
+                        filter.setValue(pt(obs.topRight), forKey: "inputTopRight")
+                        filter.setValue(pt(obs.bottomRight), forKey: "inputBottomRight")
+                        filter.setValue(pt(obs.bottomLeft), forKey: "inputBottomLeft")
+                        if let result = filter.outputImage {
+                            outputCI = result
+                            corrected = true
+                        }
+                    }
+                }
+            } catch {
+                // Fall back to uncropped image if segmentation fails.
+            }
+
+            let context = CIContext()
+            let finalCG = context.createCGImage(outputCI, from: outputCI.extent)
+            let didCorrect = corrected
+            let saved = await MainActor.run { () -> Bool in
+                guard let cgOut = finalCG else {
+                    return false
+                }
+                let nsImg = NSImage(cgImage: cgOut, size: NSSize(width: cgOut.width, height: cgOut.height))
+                let pdf = PDFDocument()
+                guard let page = PDFPage(image: nsImg) else { return false }
+                pdf.insert(page, at: 0)
+                guard pdf.write(to: destURL) else { return false }
+                self.openDocument(at: destURL)
+                self.statusText = didCorrect
+                    ? "Deskewed & saved \(destURL.lastPathComponent)"
+                    : "Saved \(destURL.lastPathComponent) (no document quad detected)"
+                return true
+            }
+            if !saved {
+                await MainActor.run { [weak self] in
+                    self?.statusText = "Failed to save deskewed PDF"
+                }
+            }
+        }
+    }
+
+    func analyzeCurrentPageLiveText() {
+        guard let pdf = document.pdfDocument,
+              let page = pdf.page(at: document.currentPageIndex) else {
+            statusText = "Open a PDF to use VisionKit Live Text"
+            return
+        }
+        liveTextPageImage = page.thumbnail(of: CGSize(width: 1400, height: 1800), for: .mediaBox)
+        showLiveTextSheet = true
+        statusText = "Opened VisionKit Live Text preview"
+    }
+
+    func discoverScanners() {
+        if scannerBrowser == nil {
+            scannerBrowser = ScannerBrowserCoordinator { [weak self] names in
+                Task { @MainActor [weak self] in
+                    self?.discoveredScanners = names
+                    self?.statusText = names.isEmpty
+                        ? "ImageCaptureCore: scanning for USB/network scanners…"
+                        : "ImageCaptureCore found \(names.count) scanner(s)"
+                }
+            }
+        }
+        scannerBrowser?.start()
+    }
+
     func ensureReceiptKeyInKeychain() {
         switch KeychainSigningKeyStore.loadOrCreateHexKey() {
         case .success(let hexPrefix):
@@ -1806,10 +1920,11 @@ struct InspectorPanel: View {
             if !appState.document.searchResults.isEmpty {
                 Section("Search Matches (\(appState.document.searchResults.count))") {
                     ForEach(Array(appState.document.searchResults.prefix(25).enumerated()), id: \.offset) { idx, sel in
+                        let matchText: String = sel.string ?? ""
                         Button {
                             appState.jump(to: sel)
                         } label: {
-                            Text("Match \(idx + 1): \(sel.string ?? "")")
+                            Text("Match \(idx + 1): \(matchText)")
                                 .lineLimit(1)
                         }
                         .buttonStyle(.plain)
@@ -1873,6 +1988,11 @@ struct InspectorPanel: View {
             }
 
             Section("macOS Vision OCR & Conversion") {
+                #if canImport(TipKit)
+                if #available(macOS 14.0, *) {
+                    TipView(MarkdownAndDeskewTip())
+                }
+                #endif
                 HStack {
                     Button("OCR Current Page") { appState.recognizeTextOnCurrentPage() }
                         .disabled(appState.document.phase != .open)
@@ -1881,21 +2001,36 @@ struct InspectorPanel: View {
                     Button("Translate…") { appState.showTranslationSheet = true }
                         .disabled(appState.document.phase != .open && appState.ocrText.isEmpty)
                 }
-                HStack {
-                    Button("Import → PDF…") { appState.convertFileToPDF() }
-                    Button("Markdown…") { appState.openMarkdownPreviewPicker() }
-                        .sheet(isPresented: $appState.showMarkdownPreview) {
-                            MarkdownPreviewSheet(appState: appState)
-                        }
-                    Button("Barcodes") { appState.scanBarcodesOnCurrentPage() }
-                        .disabled(appState.document.phase != .open)
-                }
                 .translationPresentation(
                     isPresented: $appState.showTranslationSheet,
                     text: appState.ocrText.isEmpty
                         ? (appState.document.pdfDocument?.page(at: appState.document.currentPageIndex)?.string ?? "")
                         : appState.ocrText
                 )
+                HStack {
+                    Button("Import → PDF…") { appState.convertFileToPDF() }
+                    Button("Deskew Scan…") { appState.deskewScanImageToPDF() }
+                    Button("Markdown…") { appState.openMarkdownPreviewPicker() }
+                        .sheet(isPresented: $appState.showMarkdownPreview) {
+                            MarkdownPreviewSheet(appState: appState)
+                        }
+                }
+                HStack {
+                    Button("Barcodes") { appState.scanBarcodesOnCurrentPage() }
+                        .disabled(appState.document.phase != .open)
+                    Button("Live Text") { appState.analyzeCurrentPageLiveText() }
+                        .disabled(appState.document.phase != .open)
+                        .sheet(isPresented: $appState.showLiveTextSheet) {
+                            LiveTextPreviewSheet(appState: appState)
+                        }
+                    Button("Scanners") { appState.discoverScanners() }
+                }
+                if !appState.discoveredScanners.isEmpty {
+                    ForEach(appState.discoveredScanners, id: \.self) { name in
+                        Text("Scanner: \(name)")
+                            .font(.caption)
+                    }
+                }
                 Button("PencilKit Markup…") { appState.showPencilKitMarkup = true }
                     .disabled(appState.document.phase != .open)
                     .sheet(isPresented: $appState.showPencilKitMarkup) {
@@ -2276,6 +2411,116 @@ enum InProcessAbiBridge {
     }
 }
 
+final class ScannerBrowserCoordinator: NSObject, ICDeviceBrowserDelegate {
+    private let browser = ICDeviceBrowser()
+    private let onUpdate: ([String]) -> Void
+    private var devices: [String] = []
+
+    init(onUpdate: @escaping ([String]) -> Void) {
+        self.onUpdate = onUpdate
+        super.init()
+        browser.delegate = self
+        browser.browsedDeviceTypeMask = ICDeviceTypeMask(
+            rawValue: ICDeviceTypeMask.scanner.rawValue | ICDeviceLocationTypeMask.local.rawValue | ICDeviceLocationTypeMask.bonjour.rawValue
+        ) ?? .scanner
+    }
+
+    func start() {
+        browser.start()
+        onUpdate(devices)
+    }
+
+    func deviceBrowser(_ browser: ICDeviceBrowser, didAdd device: ICDevice, moreComing: Bool) {
+        let label = device.name ?? "Unnamed Scanner"
+        if !devices.contains(label) {
+            devices.append(label)
+        }
+        if !moreComing {
+            onUpdate(devices)
+        }
+    }
+
+    func deviceBrowser(_ browser: ICDeviceBrowser, didRemove device: ICDevice, moreGoing: Bool) {
+        let label = device.name ?? "Unnamed Scanner"
+        devices.removeAll { $0 == label }
+        if !moreGoing {
+            onUpdate(devices)
+        }
+    }
+}
+
+#if canImport(VisionKit)
+@available(macOS 13.0, *)
+struct LiveTextOverlayRepresentable: NSViewRepresentable {
+    let image: NSImage
+
+    func makeNSView(context: Context) -> NSImageView {
+        let imageView = NSImageView(image: image)
+        imageView.imageScaling = .scaleProportionallyUpOrDown
+        let overlay = ImageAnalysisOverlayView()
+        overlay.autoresizingMask = [.width, .height]
+        overlay.frame = imageView.bounds
+        overlay.preferredInteractionTypes = [.textSelection, .dataDetectors]
+        imageView.addSubview(overlay)
+        Task {
+            let analyzer = ImageAnalyzer()
+            let config = ImageAnalyzer.Configuration([.text, .machineReadableCode])
+            if let analysis = try? await analyzer.analyze(image, orientation: .up, configuration: config) {
+                await MainActor.run {
+                    overlay.analysis = analysis
+                }
+            }
+        }
+        return imageView
+    }
+
+    func updateNSView(_ nsView: NSImageView, context: Context) {}
+}
+#endif
+
+struct LiveTextPreviewSheet: View {
+    @ObservedObject var appState: AppState
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("VisionKit Live Text & Data Detectors")
+                    .font(.headline)
+                Spacer()
+                Button("Close") { appState.showLiveTextSheet = false }
+            }
+            if let image = appState.liveTextPageImage {
+                #if canImport(VisionKit)
+                if #available(macOS 13.0, *) {
+                    LiveTextOverlayRepresentable(image: image)
+                        .frame(minWidth: 620, minHeight: 540)
+                } else {
+                    Image(nsImage: image)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(minWidth: 620, minHeight: 540)
+                }
+                #else
+                Image(nsImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(minWidth: 620, minHeight: 540)
+                #endif
+            }
+        }
+        .padding()
+    }
+}
+
+#if canImport(TipKit)
+@available(macOS 14.0, *)
+struct MarkdownAndDeskewTip: Tip {
+    var title: Text { Text("Preview Markdown & Deskew Scans") }
+    var message: Text? { Text("Drop .md files to preview & export PDFs, or use Deskew Scan to auto-crop photographed pages.") }
+    var image: Image? { Image(systemName: "doc.viewfinder") }
+}
+#endif
+
 struct MarkdownWebView: NSViewRepresentable {
     let html: String
     let baseURL: URL?
@@ -2438,7 +2683,7 @@ struct InspectPdfIntent: AppIntent {
     static let title: LocalizedStringResource = "Inspect Local PDF"
     static let description = IntentDescription("Runs read-only Fe Reader inspection on a local PDF path.")
 
-    @Parameter(title: "PDF File Path")
+    @IntentParameter(title: "PDF File Path")
     var filePath: String
 
     func perform() async throws -> some IntentResult & ReturnsValue<String> {
