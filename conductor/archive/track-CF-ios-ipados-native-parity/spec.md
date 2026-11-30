@@ -20,6 +20,10 @@ Bring Fe Reader's macOS native capabilities (`FeReaderNativeApp.swift` + `FeRead
 | **Background Work** | `Foundation` (`NSBackgroundActivityScheduler`) | `BackgroundTasks` (`BGAppRefreshTaskRequest` / `BGProcessingTaskRequest`) | **Host Adapter** |
 | **Rust Core ABI** | `fe-reader` CLI (`Process`) / `fe_reader_c_abi` | `fe_reader_uniffi` XCFramework (`UniFfiMobileBridge`) | **Mandatory In-Process ABI** |
 
+## Post-implementation audit (2026-11-30)
+
+This table is the **target architecture**, not a verified statement of current parity. A read-only audit found that neither host imports `FeReaderShared`, the iOS `UniFfiMobileBridge` is a local stub rather than generated UniFFI, most “1:1 Shared” framework rows are absent on iOS, and the iOS shell is typechecked but not built as an app target. Track CF therefore remains in progress; remediation is owned by [Track CG](../../tracks/track-CG-apple-platform-abi-parity-remediation/spec.md) with the detailed [gap analysis](../../tracks/track-CG-apple-platform-abi-parity-remediation/gap-analysis.md).
+
 ## Non-Negotiable Rules
 - iOS/iPadOS cannot spawn `Process`; all `inspect`, `metadata`, `lab`, `accessibility`, `metadata scrub`, and `PatchPlan` executions must route through `fe_reader_uniffi`.
 - `fe_reader_core` remains pure Rust (`AGENTS.md`); platform UI/system types stay in `native/ios/` and `native/macos/`.

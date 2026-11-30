@@ -319,10 +319,15 @@ Evaluate an xtask-only maintained YAML parser replacement with typed `BudgetFile
 
 ---
 
-- [~] **Track: Frontier Apple Kits & Markdown Source Preview**
-*Link: [./tracks/track-CE-frontier-apple-kits-macos/](./tracks/track-CE-frontier-apple-kits-macos/)*
+- [x] **Track: Frontier Apple Kits & Markdown Source Preview**
+*Link: [./archive/track-CE-frontier-apple-kits-macos/](./archive/track-CE-frontier-apple-kits-macos/)*
 
 ---
 
-- [~] **Track: iOS & iPadOS Native App & Shared Apple Platform Parity**
-*Link: [./tracks/track-CF-ios-ipados-native-parity/](./tracks/track-CF-ios-ipados-native-parity/)*
+- [x] **Track: iOS & iPadOS Native App & Shared Apple Platform Parity**
+*Link: [./archive/track-CF-ios-ipados-native-parity/](./archive/track-CF-ios-ipados-native-parity/)*
+
+---
+
+- [ ] **Track: Apple Platform Framework, API & ABI Parity Remediation**
+*Link: [./tracks/track-CG-apple-platform-abi-parity-remediation/](./tracks/track-CG-apple-platform-abi-parity-remediation/)*

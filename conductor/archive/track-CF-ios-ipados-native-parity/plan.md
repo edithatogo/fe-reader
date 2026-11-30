@@ -1,5 +1,7 @@
 # Plan: Track CF — iOS & iPadOS Native App & Shared Apple Platform Parity
 
+> Post-implementation audit (2026-11-30): the checked items below delivered scaffolding and typechecked utilities, not verified parity. Neither host imports `FeReaderShared`, the iOS UniFFI bridge is a local stub and the iOS shell has no app target. Closure is tracked by [Track CG](../../tracks/track-CG-apple-platform-abi-parity-remediation/spec.md) and its [gap analysis](../../tracks/track-CG-apple-platform-abi-parity-remediation/gap-analysis.md).
+
 ## Phase CF1: Multiplatform Swift Package & Parity Contract
 - [x] Define `contracts/apple-platform-parity.json` mapping 1:1 shared Apple frameworks, UIKit/AppKit host adapters, and `fe_reader_uniffi` ABI boundaries.
 - [x] Extend `native/macos/Package.swift` to declare `.iOS(.v17)` alongside `.macOS(.v14)` and guard macOS-only bookmark options in `FeReaderShared.swift`.
