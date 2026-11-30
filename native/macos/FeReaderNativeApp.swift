@@ -1,21 +1,47 @@
 import AppIntents
 import AppKit
+#if canImport(BackgroundTasks)
+import BackgroundTasks
+#endif
+import CoreImage
 import CoreSpotlight
 import CryptoKit
+import CryptoTokenKit
 import Foundation
 #if canImport(FoundationModels)
 import FoundationModels
 #endif
+import ImageCaptureCore
+#if canImport(LinkSecurity)
+import LinkSecurity
+#endif
 import LocalAuthentication
 import Metal
+#if canImport(MetalFX)
+import MetalFX
+#endif
 import NaturalLanguage
+import Network
+#if canImport(PaperKit)
+import PaperKit
+#endif
 import PDFKit
 import QuickLookUI
 import Security
+#if canImport(SpatialPreview)
+import SpatialPreview
+#endif
+import Speech
 import SwiftUI
+#if canImport(TipKit)
+import TipKit
+#endif
 import Translation
 import UniformTypeIdentifiers
 import Vision
+#if canImport(VisionKit)
+import VisionKit
+#endif
 import WebKit
 
 // MARK: - Verification
@@ -165,6 +191,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         NSApp.registerServicesMenuSendTypes([], returnTypes: [.tiff, .png, .pdf])
+        #if canImport(TipKit)
+        if #available(macOS 14.0, *) {
+            try? Tips.configure()
+        }
+        #endif
     }
 
     @MainActor
@@ -450,6 +481,17 @@ final class AppState: ObservableObject {
     @Published var showMarkdownPreview: Bool = false
     @Published var markdownPreviewURL: URL?
     @Published var markdownPreviewHTML: String = ""
+    @Published var discoveredScanners: [String] = []
+    @Published var showLiveTextSheet: Bool = false
+    @Published var liveTextPageImage: NSImage?
+    @Published var inspectedLinks: [(label: String, url: URL, requiresWarning: Bool)] = []
+    @Published var hardwareTokenSummary: String = "Not probed"
+    @Published var frontierKitSummary: String = ""
+    @Published var enableLocalPeerReview: Bool = false
+    @Published var receivedReviewPacketStatus: String = ""
+    private var scannerBrowser: ScannerBrowserCoordinator?
+    private var peerListener: NWListener?
+    private var backgroundScheduler: NSBackgroundActivityScheduler?
     @Published var inProcessAbiStatus: String = InProcessAbiBridge.probeSummary()
     @Published var metalDeviceName: String = MTLCreateSystemDefaultDevice()?.name ?? "Unavailable"
     @Published var inkStrokes: [[CGPoint]] = []
@@ -1298,6 +1340,287 @@ final class AppState: ObservableObject {
         }
     }
 
+    func deskewScanImageToPDF() {
+        let openPanel = NSOpenPanel()
+        openPanel.allowedContentTypes = [.png, .jpeg, .heic, .tiff]
+        openPanel.allowsMultipleSelection = false
+        openPanel.title = "Select Photographed Document or Receipt to Deskew → PDF"
+        guard openPanel.runModal() == .OK, let sourceURL = openPanel.url else { return }
+
+        let savePanel = NSSavePanel()
+        savePanel.allowedContentTypes = [.pdf]
+        savePanel.nameFieldStringValue = sourceURL.deletingPathExtension().lastPathComponent + "-deskewed.pdf"
+        savePanel.title = "Save Deskewed PDF As"
+        guard savePanel.runModal() == .OK, let destURL = savePanel.url else { return }
+
+        guard let ciInput = CIImage(contentsOf: sourceURL) else {
+            statusText = "Failed to load image for deskew"
+            return
+        }
+        statusText = "Detecting document edges via Vision…"
+        Task.detached(priority: .userInitiated) {
+            let request = VNDetectDocumentSegmentationRequest()
+            let handler = VNImageRequestHandler(ciImage: ciInput, options: [:])
+            var outputCI = ciInput
+            var corrected = false
+            do {
+                try handler.perform([request])
+                if let obs = request.results?.first {
+                    let extent = ciInput.extent
+                    func pt(_ p: CGPoint) -> CIVector {
+                        CIVector(x: extent.origin.x + p.x * extent.width, y: extent.origin.y + p.y * extent.height)
+                    }
+                    if let filter = CIFilter(name: "CIPerspectiveCorrection") {
+                        filter.setValue(ciInput, forKey: kCIInputImageKey)
+                        filter.setValue(pt(obs.topLeft), forKey: "inputTopLeft")
+                        filter.setValue(pt(obs.topRight), forKey: "inputTopRight")
+                        filter.setValue(pt(obs.bottomRight), forKey: "inputBottomRight")
+                        filter.setValue(pt(obs.bottomLeft), forKey: "inputBottomLeft")
+                        if let result = filter.outputImage {
+                            outputCI = result
+                            corrected = true
+                        }
+                    }
+                }
+            } catch {
+                // Fall back to uncropped image if segmentation fails.
+            }
+
+            let context = CIContext()
+            let finalCG = context.createCGImage(outputCI, from: outputCI.extent)
+            let didCorrect = corrected
+            let saved = await MainActor.run { () -> Bool in
+                guard let cgOut = finalCG else {
+                    return false
+                }
+                let nsImg = NSImage(cgImage: cgOut, size: NSSize(width: cgOut.width, height: cgOut.height))
+                let pdf = PDFDocument()
+                guard let page = PDFPage(image: nsImg) else { return false }
+                pdf.insert(page, at: 0)
+                guard pdf.write(to: destURL) else { return false }
+                self.openDocument(at: destURL)
+                self.statusText = didCorrect
+                    ? "Deskewed & saved \(destURL.lastPathComponent)"
+                    : "Saved \(destURL.lastPathComponent) (no document quad detected)"
+                return true
+            }
+            if !saved {
+                await MainActor.run { [weak self] in
+                    self?.statusText = "Failed to save deskewed PDF"
+                }
+            }
+        }
+    }
+
+    func analyzeCurrentPageLiveText() {
+        guard let pdf = document.pdfDocument,
+              let page = pdf.page(at: document.currentPageIndex) else {
+            statusText = "Open a PDF to use VisionKit Live Text"
+            return
+        }
+        liveTextPageImage = page.thumbnail(of: CGSize(width: 1400, height: 1800), for: .mediaBox)
+        showLiveTextSheet = true
+        statusText = "Opened VisionKit Live Text preview"
+    }
+
+    func discoverScanners() {
+        if scannerBrowser == nil {
+            scannerBrowser = ScannerBrowserCoordinator(
+                onUpdate: { [weak self] names in
+                    Task { @MainActor [weak self] in
+                        self?.discoveredScanners = names
+                        self?.statusText = names.isEmpty
+                            ? "ImageCaptureCore: scanning for USB/network scanners…"
+                            : "ImageCaptureCore found \(names.count) scanner(s)"
+                    }
+                },
+                onScanFile: { [weak self] scannedURL in
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        if scannedURL.pathExtension.lowercased() == "pdf" {
+                            self.openDocument(at: scannedURL)
+                        } else {
+                            let destURL = FileManager.default.temporaryDirectory
+                                .appendingPathComponent(scannedURL.deletingPathExtension().lastPathComponent + "-scan.pdf")
+                            self.convertImageToPDF(sourceURL: scannedURL, destURL: destURL)
+                        }
+                    }
+                },
+                onStatus: { [weak self] msg in
+                    Task { @MainActor [weak self] in
+                        self?.statusText = msg
+                    }
+                }
+            )
+        }
+        scannerBrowser?.start()
+    }
+
+    func scanFromScanner(named name: String) {
+        scannerBrowser?.requestScan(deviceName: name)
+    }
+
+    func inspectExternalLinksOnCurrentPage() {
+        guard let pdf = document.pdfDocument,
+              let page = pdf.page(at: document.currentPageIndex) else {
+            inspectedLinks = []
+            statusText = "Open a PDF to inspect external links"
+            return
+        }
+        var results: [(label: String, url: URL, requiresWarning: Bool)] = []
+        for annotation in page.annotations {
+            if let urlAction = annotation.action as? PDFActionURL, let url = urlAction.url {
+                let raw = url.absoluteString
+                let scheme = url.scheme?.lowercased() ?? ""
+                let host = url.host?.lowercased() ?? ""
+                let isIPv4 = host.split(separator: ".").count == 4 && host.split(separator: ".").allSatisfy { Int($0).map { (0...255).contains($0) } ?? false }
+                let risk: String
+                let warn: Bool
+                if scheme == "https" && !host.isEmpty && !host.contains("xn--") && !isIPv4 {
+                    risk = "SAFE"
+                    warn = false
+                } else if scheme == "http" {
+                    risk = "CAUTION (cleartext HTTP)"
+                    warn = true
+                } else {
+                    risk = "WARNING (suspicious scheme/host)"
+                    warn = true
+                }
+                results.append((label: "[\(risk)] \(raw)", url: url, requiresWarning: warn))
+            }
+        }
+        inspectedLinks = results
+        statusText = results.isEmpty
+            ? "No external URL annotations on current page"
+            : "Inspected \(results.count) external link(s)"
+    }
+
+    func openCheckedExternalLink(_ item: (label: String, url: URL, requiresWarning: Bool)) {
+        if item.requiresWarning {
+            let alert = NSAlert()
+            alert.messageText = "External Link Security Check"
+            alert.informativeText = "This PDF link may be unsafe (\(item.label)). Open in default browser?"
+            alert.alertStyle = .warning
+            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: "Open Anyway")
+            guard alert.runModal() == .alertSecondButtonReturn else {
+                statusText = "Blocked external link: \(item.url.absoluteString)"
+                return
+            }
+        }
+        NSWorkspace.shared.open(item.url)
+        statusText = "Opened external link: \(item.url.absoluteString)"
+    }
+
+    func probeHardwareTokens() {
+        let watcher = TKTokenWatcher()
+        let tokens = watcher.tokenIDs
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassIdentity,
+            kSecReturnAttributes as String: true,
+            kSecMatchLimit as String: kSecMatchLimitAll
+        ]
+        var rawResult: CFTypeRef?
+        var hardwareIdentityCount = 0
+        if SecItemCopyMatching(query as CFDictionary, &rawResult) == errSecSuccess,
+           let items = rawResult as? [[String: Any]] {
+            hardwareIdentityCount = items.filter { ($0[kSecAttrTokenID as String] as? String) != nil }.count
+        }
+        hardwareTokenSummary = tokens.isEmpty && hardwareIdentityCount == 0
+            ? "0 hardware tokens (PIV/smartcard) connected"
+            : "\(tokens.count) token(s), \(hardwareIdentityCount) hardware identity(ies)"
+        statusText = "CryptoTokenKit: \(hardwareTokenSummary)"
+    }
+
+    func scheduleBackgroundMaintenance() {
+        let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+        let thermal = ProcessInfo.processInfo.thermalState
+        if lowPower || thermal == .serious || thermal == .critical {
+            statusText = "Deferred background maintenance (Low Power: \(lowPower), thermal: \(thermal.rawValue))"
+            return
+        }
+        backgroundScheduler?.invalidate()
+        let scheduler = NSBackgroundActivityScheduler(identifier: "com.edithatogo.fe-reader.offline-maintenance")
+        scheduler.repeats = false
+        scheduler.qualityOfService = .utility
+        scheduler.schedule { [weak self] completion in
+            let deferred = ProcessInfo.processInfo.isLowPowerModeEnabled
+                || ProcessInfo.processInfo.thermalState == .serious
+                || ProcessInfo.processInfo.thermalState == .critical
+            Task { @MainActor [weak self] in
+                self?.statusText = deferred
+                    ? "NSBackgroundActivityScheduler deferred maintenance"
+                    : "NSBackgroundActivityScheduler ran local maintenance check"
+            }
+            completion(deferred ? .deferred : .finished)
+        }
+        backgroundScheduler = scheduler
+        statusText = "Scheduled NSBackgroundActivityScheduler (utility QoS, thermal nominal)"
+    }
+
+    func toggleLocalPeerReview(enabled: Bool) {
+        peerListener?.cancel()
+        peerListener = nil
+        if enabled {
+            do {
+                let listener = try NWListener(using: .tcp)
+                let serviceName = Host.current().localizedName ?? "Fe Reader Mac"
+                listener.service = NWListener.Service(name: serviceName, type: "_fe-reader-rev._tcp")
+                listener.newConnectionHandler = { [weak self] connection in
+                    connection.start(queue: .main)
+                    connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, _, _ in
+                        if let data,
+                           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                           let docName = obj["documentName"] as? String {
+                            let pages = obj["pageCount"] as? Int ?? 0
+                            Task { @MainActor [weak self] in
+                                self?.receivedReviewPacketStatus = "Received review packet: \(docName) (\(pages)p)"
+                                self?.statusText = "Network: received review packet for \(docName)"
+                            }
+                        }
+                        connection.cancel()
+                    }
+                }
+                listener.start(queue: .main)
+                peerListener = listener
+                statusText = "Network Bonjour: advertising local review session"
+            } catch {
+                enableLocalPeerReview = false
+                statusText = "Network peer review failed: \(error.localizedDescription)"
+            }
+        } else {
+            statusText = "Network Bonjour: local peer review stopped"
+        }
+    }
+
+    func probeFrontierCapabilities() {
+        var caps: [String] = []
+        let speechOK = SFSpeechRecognizer()?.isAvailable ?? false
+        caps.append("Speech:\(speechOK ? "ready" : "unavailable")")
+        #if canImport(MetalFX)
+        caps.append("MetalFX:linked")
+        #else
+        caps.append("MetalFX:unavailable")
+        #endif
+        #if canImport(PaperKit)
+        caps.append("PaperKit:linked")
+        #else
+        caps.append("PaperKit:unavailable")
+        #endif
+        #if canImport(LinkSecurity)
+        caps.append("LinkSecurity:linked")
+        #else
+        caps.append("LinkSecurity:local-fallback")
+        #endif
+        #if canImport(SpatialPreview)
+        caps.append("SpatialPreview:linked")
+        #else
+        caps.append("SpatialPreview:unavailable")
+        #endif
+        frontierKitSummary = caps.joined(separator: " • ")
+        statusText = "Probed macOS frontier kit capabilities"
+    }
+
     func ensureReceiptKeyInKeychain() {
         switch KeychainSigningKeyStore.loadOrCreateHexKey() {
         case .success(let hexPrefix):
@@ -1806,10 +2129,11 @@ struct InspectorPanel: View {
             if !appState.document.searchResults.isEmpty {
                 Section("Search Matches (\(appState.document.searchResults.count))") {
                     ForEach(Array(appState.document.searchResults.prefix(25).enumerated()), id: \.offset) { idx, sel in
+                        let matchText: String = sel.string ?? ""
                         Button {
                             appState.jump(to: sel)
                         } label: {
-                            Text("Match \(idx + 1): \(sel.string ?? "")")
+                            Text("Match \(idx + 1): \(matchText)")
                                 .lineLimit(1)
                         }
                         .buttonStyle(.plain)
@@ -1873,6 +2197,11 @@ struct InspectorPanel: View {
             }
 
             Section("macOS Vision OCR & Conversion") {
+                #if canImport(TipKit)
+                if #available(macOS 14.0, *) {
+                    TipView(MarkdownAndDeskewTip())
+                }
+                #endif
                 HStack {
                     Button("OCR Current Page") { appState.recognizeTextOnCurrentPage() }
                         .disabled(appState.document.phase != .open)
@@ -1881,21 +2210,43 @@ struct InspectorPanel: View {
                     Button("Translate…") { appState.showTranslationSheet = true }
                         .disabled(appState.document.phase != .open && appState.ocrText.isEmpty)
                 }
-                HStack {
-                    Button("Import → PDF…") { appState.convertFileToPDF() }
-                    Button("Markdown…") { appState.openMarkdownPreviewPicker() }
-                        .sheet(isPresented: $appState.showMarkdownPreview) {
-                            MarkdownPreviewSheet(appState: appState)
-                        }
-                    Button("Barcodes") { appState.scanBarcodesOnCurrentPage() }
-                        .disabled(appState.document.phase != .open)
-                }
                 .translationPresentation(
                     isPresented: $appState.showTranslationSheet,
                     text: appState.ocrText.isEmpty
                         ? (appState.document.pdfDocument?.page(at: appState.document.currentPageIndex)?.string ?? "")
                         : appState.ocrText
                 )
+                HStack {
+                    Button("Import → PDF…") { appState.convertFileToPDF() }
+                        .accessibilityIdentifier("fe.reader.importToPdf")
+                    Button("Deskew Scan…") { appState.deskewScanImageToPDF() }
+                        .accessibilityIdentifier("fe.reader.deskewScan")
+                    Button("Markdown…") { appState.openMarkdownPreviewPicker() }
+                        .accessibilityIdentifier("fe.reader.markdownPreview")
+                        .sheet(isPresented: $appState.showMarkdownPreview) {
+                            MarkdownPreviewSheet(appState: appState)
+                        }
+                }
+                HStack {
+                    Button("Barcodes") { appState.scanBarcodesOnCurrentPage() }
+                        .disabled(appState.document.phase != .open)
+                    Button("Live Text") { appState.analyzeCurrentPageLiveText() }
+                        .disabled(appState.document.phase != .open)
+                        .sheet(isPresented: $appState.showLiveTextSheet) {
+                            LiveTextPreviewSheet(appState: appState)
+                        }
+                    Button("Scanners") { appState.discoverScanners() }
+                        .accessibilityIdentifier("fe.reader.discoverScanners")
+                }
+                if !appState.discoveredScanners.isEmpty {
+                    ForEach(appState.discoveredScanners, id: \.self) { name in
+                        Button("Scan from \(name)") {
+                            appState.scanFromScanner(named: name)
+                        }
+                        .font(.caption)
+                        .buttonStyle(.link)
+                    }
+                }
                 Button("PencilKit Markup…") { appState.showPencilKitMarkup = true }
                     .disabled(appState.document.phase != .open)
                     .sheet(isPresented: $appState.showPencilKitMarkup) {
@@ -1926,6 +2277,45 @@ struct InspectorPanel: View {
                     Button("Quick Look") { appState.previewInQuickLook() }
                         .disabled(appState.document.phase != .open)
                     Button("Keychain Key") { appState.ensureReceiptKeyInKeychain() }
+                }
+                HStack {
+                    Button("Inspect Links") { appState.inspectExternalLinksOnCurrentPage() }
+                        .disabled(appState.document.phase != .open)
+                        .accessibilityIdentifier("fe.reader.inspectLinks")
+                    Button("Tokens (PIV)") { appState.probeHardwareTokens() }
+                        .accessibilityIdentifier("fe.reader.probeTokens")
+                    Button("Bg Budget") { appState.scheduleBackgroundMaintenance() }
+                        .accessibilityIdentifier("fe.reader.bgBudget")
+                }
+                if !appState.inspectedLinks.isEmpty {
+                    ForEach(Array(appState.inspectedLinks.prefix(8).enumerated()), id: \.offset) { _, link in
+                        Button(link.label) {
+                            appState.openCheckedExternalLink(link)
+                        }
+                        .font(.caption)
+                        .buttonStyle(.link)
+                    }
+                }
+                Text("Tokens: \(appState.hardwareTokenSummary)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Toggle("Opt-in Local Peer Review (Network)", isOn: $appState.enableLocalPeerReview)
+                    .font(.caption)
+                    .onChange(of: appState.enableLocalPeerReview) { _, enabled in
+                        appState.toggleLocalPeerReview(enabled: enabled)
+                    }
+                if !appState.receivedReviewPacketStatus.isEmpty {
+                    Text(appState.receivedReviewPacketStatus)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                HStack {
+                    Button("Probe Frontier Kits") { appState.probeFrontierCapabilities() }
+                }
+                if !appState.frontierKitSummary.isEmpty {
+                    Text(appState.frontierKitSummary)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
                 if !appState.detectedBarcodes.isEmpty {
                     ForEach(appState.detectedBarcodes.prefix(10), id: \.self) { code in
@@ -2276,6 +2666,185 @@ enum InProcessAbiBridge {
     }
 }
 
+final class ScannerBrowserCoordinator: NSObject, ICDeviceBrowserDelegate, ICScannerDeviceDelegate {
+    private let browser = ICDeviceBrowser()
+    private let onUpdate: ([String]) -> Void
+    private let onScanFile: (URL) -> Void
+    private let onStatus: (String) -> Void
+    private var devicesByName: [String: ICScannerDevice] = [:]
+    private var pendingScanDeviceName: String?
+
+    init(
+        onUpdate: @escaping ([String]) -> Void,
+        onScanFile: @escaping (URL) -> Void,
+        onStatus: @escaping (String) -> Void
+    ) {
+        self.onUpdate = onUpdate
+        self.onScanFile = onScanFile
+        self.onStatus = onStatus
+        super.init()
+        browser.delegate = self
+        browser.browsedDeviceTypeMask = ICDeviceTypeMask(
+            rawValue: ICDeviceTypeMask.scanner.rawValue | ICDeviceLocationTypeMask.local.rawValue | ICDeviceLocationTypeMask.bonjour.rawValue
+        ) ?? .scanner
+    }
+
+    func start() {
+        browser.start()
+        onUpdate(devicesByName.keys.sorted())
+    }
+
+    func requestScan(deviceName: String) {
+        guard let scanner = devicesByName[deviceName] else {
+            onStatus("Scanner \(deviceName) is no longer available")
+            return
+        }
+        scanner.delegate = self
+        pendingScanDeviceName = deviceName
+        if scanner.hasOpenSession {
+            triggerScan(on: scanner)
+        } else {
+            onStatus("Opening ImageCaptureCore session on \(deviceName)…")
+            scanner.requestOpenSession()
+        }
+    }
+
+    private func triggerScan(on scanner: ICScannerDevice) {
+        scanner.transferMode = .fileBased
+        scanner.downloadsDirectory = FileManager.default.temporaryDirectory
+        scanner.documentName = "fe-reader-scan-\(Int(Date().timeIntervalSince1970))"
+        scanner.documentUTI = UTType.pdf.identifier
+        onStatus("Scanning from \(scanner.name ?? "scanner")…")
+        scanner.requestScan()
+    }
+
+    func deviceBrowser(_ browser: ICDeviceBrowser, didAdd device: ICDevice, moreComing: Bool) {
+        if let scanner = device as? ICScannerDevice {
+            let label = scanner.name ?? "Unnamed Scanner"
+            devicesByName[label] = scanner
+        }
+        if !moreComing {
+            onUpdate(devicesByName.keys.sorted())
+        }
+    }
+
+    func deviceBrowser(_ browser: ICDeviceBrowser, didRemove device: ICDevice, moreGoing: Bool) {
+        let label = device.name ?? "Unnamed Scanner"
+        devicesByName.removeValue(forKey: label)
+        if !moreGoing {
+            onUpdate(devicesByName.keys.sorted())
+        }
+    }
+
+    func didRemove(_ device: ICDevice) {
+        let label = device.name ?? "Unnamed Scanner"
+        devicesByName.removeValue(forKey: label)
+        onUpdate(devicesByName.keys.sorted())
+    }
+
+    func device(_ device: ICDevice, didOpenSessionWithError error: (any Error)?) {
+        if let error {
+            onStatus("Scanner session error: \(error.localizedDescription)")
+            pendingScanDeviceName = nil
+            return
+        }
+        if let scanner = device as? ICScannerDevice,
+           (scanner.name ?? "Unnamed Scanner") == pendingScanDeviceName {
+            pendingScanDeviceName = nil
+            triggerScan(on: scanner)
+        }
+    }
+
+    func device(_ device: ICDevice, didCloseSessionWithError error: (any Error)?) {
+        if let error {
+            onStatus("Scanner closed with error: \(error.localizedDescription)")
+        }
+    }
+
+    func scannerDevice(_ scanner: ICScannerDevice, didScanTo url: URL) {
+        onStatus("Imported scan: \(url.lastPathComponent)")
+        onScanFile(url)
+    }
+
+    func scannerDevice(_ scanner: ICScannerDevice, didCompleteScanWithError error: (any Error)?) {
+        if let error {
+            onStatus("Scan failed: \(error.localizedDescription)")
+        }
+    }
+}
+
+#if canImport(VisionKit)
+@available(macOS 13.0, *)
+struct LiveTextOverlayRepresentable: NSViewRepresentable {
+    let image: NSImage
+
+    func makeNSView(context: Context) -> NSImageView {
+        let imageView = NSImageView(image: image)
+        imageView.imageScaling = .scaleProportionallyUpOrDown
+        let overlay = ImageAnalysisOverlayView()
+        overlay.autoresizingMask = [.width, .height]
+        overlay.frame = imageView.bounds
+        overlay.preferredInteractionTypes = [.textSelection, .dataDetectors]
+        imageView.addSubview(overlay)
+        Task {
+            let analyzer = ImageAnalyzer()
+            let config = ImageAnalyzer.Configuration([.text, .machineReadableCode])
+            if let analysis = try? await analyzer.analyze(image, orientation: .up, configuration: config) {
+                await MainActor.run {
+                    overlay.analysis = analysis
+                }
+            }
+        }
+        return imageView
+    }
+
+    func updateNSView(_ nsView: NSImageView, context: Context) {}
+}
+#endif
+
+struct LiveTextPreviewSheet: View {
+    @ObservedObject var appState: AppState
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("VisionKit Live Text & Data Detectors")
+                    .font(.headline)
+                Spacer()
+                Button("Close") { appState.showLiveTextSheet = false }
+            }
+            if let image = appState.liveTextPageImage {
+                #if canImport(VisionKit)
+                if #available(macOS 13.0, *) {
+                    LiveTextOverlayRepresentable(image: image)
+                        .frame(minWidth: 620, minHeight: 540)
+                } else {
+                    Image(nsImage: image)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(minWidth: 620, minHeight: 540)
+                }
+                #else
+                Image(nsImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(minWidth: 620, minHeight: 540)
+                #endif
+            }
+        }
+        .padding()
+    }
+}
+
+#if canImport(TipKit)
+@available(macOS 14.0, *)
+struct MarkdownAndDeskewTip: Tip {
+    var title: Text { Text("Preview Markdown & Deskew Scans") }
+    var message: Text? { Text("Drop .md files to preview & export PDFs, or use Deskew Scan to auto-crop photographed pages.") }
+    var image: Image? { Image(systemName: "doc.viewfinder") }
+}
+#endif
+
 struct MarkdownWebView: NSViewRepresentable {
     let html: String
     let baseURL: URL?
@@ -2438,7 +3007,7 @@ struct InspectPdfIntent: AppIntent {
     static let title: LocalizedStringResource = "Inspect Local PDF"
     static let description = IntentDescription("Runs read-only Fe Reader inspection on a local PDF path.")
 
-    @Parameter(title: "PDF File Path")
+    @IntentParameter(title: "PDF File Path")
     var filePath: String
 
     func perform() async throws -> some IntentResult & ReturnsValue<String> {

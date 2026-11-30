@@ -51,4 +51,45 @@ final class FeReaderSharedTests: XCTestCase {
         XCTAssertTrue(html.contains("<a href=\"https://example.com\">Docs</a>"))
         XCTAssertTrue(html.contains("<pre><code>\nlet x = 1 &lt; 2\n</code></pre>"))
     }
+
+    func testLinkSafetyInspectorFlagsSuspiciousLinks() {
+        XCTAssertEqual(LinkSafetyInspector.evaluate(urlString: "https://example.com/docs"), .safeHttps)
+        XCTAssertEqual(LinkSafetyInspector.evaluate(urlString: "http://example.com/docs"), .cautionHttp)
+        XCTAssertEqual(LinkSafetyInspector.evaluate(urlString: "https://192.168.1.10/login"), .suspiciousHost)
+        XCTAssertEqual(LinkSafetyInspector.evaluate(urlString: "https://xn--pple-43d.com"), .suspiciousHost)
+        XCTAssertEqual(LinkSafetyInspector.evaluate(urlString: "javascript:alert(1)"), .suspiciousScheme)
+        XCTAssertEqual(LinkSafetyInspector.evaluate(urlString: "file:///etc/passwd"), .suspiciousScheme)
+        XCTAssertEqual(LinkSafetyInspector.evaluate(urlString: "HTTPS://EXAMPLE.COM"), .safeHttps)
+        XCTAssertEqual(LinkSafetyInspector.evaluate(urlString: "https:///nohost"), .suspiciousHost)
+    }
+
+    func testMarkdownHtmlRendererHandlesOrderedListsBlockquotesAndRules() {
+        let md = """
+        > Quoted *emphasis*
+
+        ---
+
+        1. First
+        2. Second
+        """
+        let html = MarkdownHtmlRenderer.renderDocument(markdown: md, title: "Edge")
+        XCTAssertTrue(html.contains("<blockquote><p>Quoted <em>emphasis</em></p></blockquote>"))
+        XCTAssertTrue(html.contains("<hr>"))
+        XCTAssertTrue(html.contains("<ol>"))
+        XCTAssertTrue(html.contains("<li>First</li>"))
+        XCTAssertTrue(html.contains("<li>Second</li>"))
+    }
+
+    func testLocalReviewPacketRoundTrip() throws {
+        let packet = LocalReviewPacket(
+            documentName: "spec.pdf",
+            sha256Prefix: "abcdef012345",
+            pageCount: 4,
+            annotationCount: 2,
+            timestampIso: "2026-11-30T19:40:00Z"
+        )
+        let data = try JSONEncoder().encode(packet)
+        let decoded = try JSONDecoder().decode(LocalReviewPacket.self, from: data)
+        XCTAssertEqual(decoded, packet)
+    }
 }
