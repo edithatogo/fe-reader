@@ -13,10 +13,11 @@ use fe_reader_core::{
     VerificationStatus, WriteMode,
 };
 use fe_reader_pdf_model::{
-    AnnotationApplyRequest, FormFillApplyRequest, MetadataApplyRequest, PageOrgApplyRequest,
-    PageOrgOperation, PdfDocumentSummary, PdfMutationOperation, PdfMutationResult,
-    PdfUnifiedMutationRequest, RedactionApplyRequest, apply_annotation_path, apply_form_fill_path,
-    apply_metadata_update_path, apply_mutation_path, apply_page_ops_path, apply_redaction_path,
+    AnnotationApplyRequest, FormFillApplyRequest, MetadataApplyRequest, OptimisationLevel,
+    PageOrgApplyRequest, PageOrgOperation, PdfDocumentSummary, PdfMutationOperation,
+    PdfMutationResult, PdfOptimisationReceipt, PdfOptimisationRequest, PdfUnifiedMutationRequest,
+    RedactionApplyRequest, apply_annotation_path, apply_form_fill_path, apply_metadata_update_path,
+    apply_mutation_path, apply_page_ops_path, apply_redaction_path, optimize_pdf_path,
 };
 use fe_reader_security::{PolicyAction, SecurityPolicy, evaluate_policy};
 use fe_reader_storage::SignedReceiptEnvelope;
@@ -472,6 +473,75 @@ impl WorkflowFacade {
         )
     }
 
+    /// Applies an approved PDF optimisation (or inspect-only analysis) and returns receipts.
+    pub fn optimize_pdf(
+        request: FacadeOptimizeRequest,
+    ) -> Result<FacadeOptimizeResponse, FacadeError> {
+        let summary = if request.level == OptimisationLevel::InspectOnly {
+            Self::inspect(&request.input_path)?
+        } else {
+            Self::authorize_mutation(
+                &request.source,
+                RiskLevel::DocumentMutation,
+                &request.plan_id,
+                &request.approval_token,
+                &request.input_path,
+                &request.expected_sha256_hex,
+            )?
+        };
+        let applied = optimize_pdf_path(
+            &request.input_path,
+            &request.output_path,
+            &PdfOptimisationRequest {
+                plan_id: request.plan_id.clone(),
+                expected_fingerprint: summary.fingerprint.clone(),
+                level: request.level,
+                preserve_signatures: request.preserve_signatures,
+                preserve_metadata: request.preserve_metadata,
+                allow_image_recompression: false,
+                max_visual_delta: Some(0.0),
+            },
+        )
+        .map_err(|e| FacadeError::Failed(e.to_string()))?;
+
+        let intent = OperationIntent::mutation(
+            request.source,
+            summary.document_id,
+            OperationKind::PlanMutation,
+            "pdf_optimize",
+        )
+        .with_document_fingerprint(summary.fingerprint);
+        let mut plan = PatchPlan::draft(
+            &intent,
+            "approved pdf optimization",
+            vec![PatchOperation::Noop],
+        );
+        plan.plan_id = PatchPlanId(request.plan_id);
+        plan.write_mode = applied.write_mode;
+        let journal = TransactionJournal::planned(&plan)
+            .transition(TransactionState::Verified, "pdf optimization verified");
+        let receipt = OperationReceipt::verified(
+            &intent,
+            &plan,
+            &journal,
+            VerificationStatus::Passed,
+            applied.fingerprint_after.clone(),
+            "pdf optimization completed",
+        );
+        let signed_envelope = request
+            .sign_key_bytes
+            .map(|key| SignedReceiptEnvelope::sign(receipt.clone(), &key, None))
+            .transpose()
+            .map_err(|e| FacadeError::Failed(e.to_string()))?;
+        Ok(FacadeOptimizeResponse {
+            operation_id: "fe.workflow.pdf_optimize",
+            optimization_receipt: applied.receipt,
+            receipt,
+            signed_envelope,
+            fingerprint_after: applied.fingerprint_after,
+        })
+    }
+
     /// Applies an approved page-organization operation and returns a verified audit receipt.
     pub fn apply_page_ops(
         request: FacadePageOpsApplyRequest,
@@ -763,6 +833,46 @@ pub struct FacadeRedactionApplyRequest {
     pub write_mode: WriteMode,
     /// Optional 32-byte Ed25519 key for signing the receipt envelope.
     pub sign_key_bytes: Option<[u8; 32]>,
+}
+
+/// Approved PDF optimisation request through the shared workflow facade.
+#[derive(Debug, Clone)]
+pub struct FacadeOptimizeRequest {
+    /// Originating surface.
+    pub source: OperationSource,
+    /// Input PDF path.
+    pub input_path: PathBuf,
+    /// Output PDF path (ignored when `level == InspectOnly`).
+    pub output_path: PathBuf,
+    /// Document hash the plan was approved against.
+    pub expected_sha256_hex: String,
+    /// Approved plan identifier.
+    pub plan_id: String,
+    /// Explicit approval token (may be empty for `InspectOnly`).
+    pub approval_token: String,
+    /// Optimisation level.
+    pub level: OptimisationLevel,
+    /// Refuse to invalidate signatures unless set to `false`.
+    pub preserve_signatures: bool,
+    /// Preserve `/Info` and `/Metadata`.
+    pub preserve_metadata: bool,
+    /// Optional 32-byte Ed25519 key for signing the receipt envelope.
+    pub sign_key_bytes: Option<[u8; 32]>,
+}
+
+/// Verified PDF optimisation response emitted by [`WorkflowFacade`].
+#[derive(Debug, Clone, Serialize)]
+pub struct FacadeOptimizeResponse {
+    /// Stable operation id.
+    pub operation_id: &'static str,
+    /// Detailed before/after optimisation receipt.
+    pub optimization_receipt: PdfOptimisationReceipt,
+    /// Audit receipt.
+    pub receipt: OperationReceipt,
+    /// Optional signed receipt envelope.
+    pub signed_envelope: Option<SignedReceiptEnvelope>,
+    /// Resulting document fingerprint.
+    pub fingerprint_after: DocumentFingerprint,
 }
 
 /// Verified mutation response emitted by [`WorkflowFacade`].

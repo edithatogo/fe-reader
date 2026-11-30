@@ -671,6 +671,21 @@ final class AppState: ObservableObject {
         }
     }
 
+    func optimizeCurrentPDF() {
+        runApprovedMutation(
+            title: "Optimize PDF",
+            suggestedSuffix: "-optimized.pdf"
+        ) { inputPath, outputPath in
+            [
+                "optimize", inputPath,
+                "--level", "size-optimise",
+                "--out", outputPath,
+                "--approval-token", "macos-ui-approved",
+                "--json"
+            ]
+        }
+    }
+
     func redactLiteralTerm() {
         let term = redactionTerm.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !term.isEmpty else { return }
@@ -1195,6 +1210,7 @@ struct InspectorPanel: View {
                     Button("Rotate +90°") { appState.rotateCurrentPage90() }
                     Button("Delete Page") { appState.deleteCurrentPage() }
                         .disabled(appState.document.pageCount <= 1)
+                    Button("Optimize…") { appState.optimizeCurrentPDF() }
                 }
                 .disabled(appState.document.phase != .open)
 

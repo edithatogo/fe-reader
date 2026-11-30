@@ -16,6 +16,8 @@ mod diagnostics;
 pub use diagnostics::*;
 mod mutations;
 pub use mutations::*;
+mod optimize;
+pub use optimize::*;
 mod writer;
 pub use writer::*;
 
