@@ -1,0 +1,6 @@
+Conductor-Track: track-AC-optimization-linearization
+Conductor-Phase: AC3
+Conductor-Task: AC3.2
+Review: conductor-review passed
+Validation: cargo clippy -- -D warnings + cargo test + optimization_oracle_smoke.sh + swiftc
+CI: pending
