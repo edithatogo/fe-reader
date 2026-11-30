@@ -1,0 +1,383 @@
+{
+  "version": "0.1.0",
+  "last_updated": "2026-11-30T23:30:00Z",
+  "alternatives": [
+    {
+      "apple_framework": "PaperKit",
+      "apple_capability": "PaperKit",
+      "alternative_sdk": "tldraw",
+      "platform": "android",
+      "version": "v2.5.1",
+      "sdk_version": "v2.5.1",
+      "status": "plan-only",
+      "evaluation_needed": true,
+      "adoption_status": "planned",
+      "evaluation_criteria": [
+        "Local-first document rendering via tldraw canvas (no document bytes upload)",
+        "Vector callouts with page-rect coordinates",
+        "Persistence via PatchPlan -> Apply -> Verify -> AuditReceipt",
+        "License compatibility with local-first PDF workflow"
+      ],
+      "documentation_url": "https://tldraw.dev/"
+    },
+    {
+      "apple_framework": "PaperKit",
+      "apple_capability": "PaperKit",
+      "alternative_sdk": "Excalidraw",
+      "platform": "linux",
+      "version": "v0.8.5",
+      "sdk_version": "v0.8.5",
+      "status": "plan-only",
+      "evaluation_needed": true,
+      "adoption_status": "planned",
+      "evaluation_criteria": [
+        "Local-first whiteboard markup",
+        "Export to shareable markup format",
+        "Integration with PDF page rects"
+      ],
+      "documentation_url": "https://excalidraw.com/"
+    },
+    {
+      "apple_framework": "PaperKit",
+      "apple_capability": "PaperKit",
+      "alternative_sdk": "Windows Ink",
+      "platform": "windows",
+      "version": "Win11 API",
+      "sdk_version": "Win11-22000",
+      "status": "supported",
+      "evaluation_needed": false,
+      "adoption_status": "adopted",
+      "evaluation_criteria": [
+        "Native Ink support via Win32/COM",
+        "Pencil pressure/tilt",
+        "Persistence via PatchPlan pipeline"
+      ],
+      "documentation_url": "https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.foundation.windows.ink"
+    },
+    {
+      "apple_framework": "MetalFX",
+      "apple_capability": "MetalFX",
+      "alternative_sdk": "WebGPU",
+      "platform": "android",
+      "version": "v1.0.0",
+      "sdk_version": "v1.0.0",
+      "status": "supported",
+      "evaluation_needed": false,
+      "adoption_status": "adopted",
+      "evaluation_criteria": [
+        "GPU texture upscaling/compositing via WebGPU compute",
+        "No document bytes upload",
+        "CPU fallback via PDFium"
+      ],
+      "documentation_url": "https://webgpu.com/"
+    },
+    {
+      "apple_framework": "MetalFX",
+      "apple_capability": "MetalFX",
+      "alternative_sdk": "Vulkan compute",
+      "platform": "linux",
+      "version": "v1.1.0",
+      "sdk_version": "v1.1.0",
+      "status": "supported",
+      "evaluation_needed": false,
+      "adoption_status": "adopted",
+      "evaluation_criteria": [
+        "Vulkan compute shaders for upscale/deskew",
+        "CPU fallback via Poppler/MuPDF"
+      ],
+      "documentation_url": "https://registry.khronos.org/vulkan/"
+    },
+    {
+      "apple_framework": "MetalFX",
+      "apple_capability": "MetalFX",
+      "alternative_sdk": "Direct3D 12",
+      "platform": "windows",
+      "version": "v12.0.0",
+      "sdk_version": "v12.0.0",
+      "status": "supported",
+      "evaluation_needed": false,
+      "adoption_status": "adopted",
+      "evaluation_criteria": [
+        "DX12 shader pipeline for upscale/deskew",
+        "CPU fallback via WinUI PdfDocument"
+      ],
+      "documentation_url": "https://learn.microsoft.com/windows/win32/direct3d12/"
+    },
+    {
+      "apple_framework": "FoundationModels",
+      "apple_capability": "Foundation Models (local LLM)",
+      "alternative_sdk": "ML Kit GenAI",
+      "platform": "android",
+      "version": "v1.1.0-rc1",
+      "sdk_version": "v1.1.0-rc1",
+      "status": "plan-only",
+      "evaluation_needed": true,
+      "adoption_status": "planned",
+      "evaluation_criteria": [
+        "Local model runtime in process",
+        "No document text upload",
+        "Opt-in UI + CLI",
+        "Privacy review before evaluation"
+      ],
+      "documentation_url": "https://developers.google.com/ml-kit/genai"
+    },
+    {
+      "apple_framework": "FoundationModels",
+      "apple_capability": "Foundation Models (local LLM)",
+      "alternative_sdk": "ONNX Runtime / DirectML",
+      "platform": "windows",
+      "version": "v1.19.0",
+      "sdk_version": "v1.19.0",
+      "status": "plan-only",
+      "evaluation_needed": true,
+      "adoption_status": "planned",
+      "evaluation_criteria": [
+        "Local ONNX model execution",
+        "DirectML for hardware acceleration",
+        "Opt-in + privacy gates"
+      ],
+      "documentation_url": "https://onnxruntime.ai/"
+    },
+    {
+      "apple_framework": "VisionKit",
+      "apple_capability": "ImageAnalysisInteraction / Live Text",
+      "alternative_sdk": "ML Kit TextRecognizer",
+      "platform": "android",
+      "version": "v1.0.4",
+      "sdk_version": "v1.0.4",
+      "status": "plan-only",
+      "evaluation_needed": true,
+      "adoption_status": "planned",
+      "evaluation_criteria": [
+        "OCR + entity extraction parity",
+        "CameraX image pipeline",
+        "Opt-in + privacy gates"
+      ],
+      "documentation_url": "https://developers.google.com/ml-kit/vision/text-recognition"
+    },
+    {
+      "apple_framework": "VisionKit",
+      "apple_capability": "VNDocumentCameraViewController / scan",
+      "alternative_sdk": "Tesseract + OpenCV",
+      "platform": "linux",
+      "version": "tesseract 5.3.0",
+      "sdk_version": "tesseract-5.3.0",
+      "status": "plan-only",
+      "evaluation_needed": true,
+      "adoption_status": "planned",
+      "evaluation_criteria": [
+        "OCR post-scan",
+        "Perspective correction",
+        "Document segmentation",
+        "Opt-in + privacy gates"
+      ],
+      "documentation_url": "https://github.com/tesseract-ocr/tesseract"
+    },
+    {
+      "apple_framework": "TipKit",
+      "apple_capability": "TipKit contextual tip",
+      "alternative_sdk": "Userflow",
+      "platform": "android",
+      "version": "v1.0.0",
+      "sdk_version": "v1.0.0",
+      "status": "plan-only",
+      "evaluation_needed": true,
+      "adoption_status": "planned",
+      "evaluation_criteria": [
+        "In-app contextual tips",
+        "Local-first, no document text in tip content",
+        "Opt-out control"
+      ],
+      "documentation_url": "https://userflowapp.com/"
+    },
+    {
+      "apple_framework": "CoreSpotlight",
+      "apple_capability": "CSSearchableIndex",
+      "alternative_sdk": "AppSearch API",
+      "platform": "android",
+      "version": "v1.0.0",
+      "sdk_version": "v1.0.0",
+      "status": "supported",
+      "evaluation_needed": false,
+      "adoption_status": "adopted",
+      "evaluation_criteria": [
+        "Local-only index",
+        "Opt-in user control",
+        "No document text without consent"
+      ],
+      "documentation_url": "https://developer.android.com/reference/androidx/appsearch"
+    },
+    {
+      "apple_framework": "CoreSpotlight",
+      "apple_capability": "CSSearchableIndex",
+      "alternative_sdk": "SQLite FTS5",
+      "platform": "linux",
+      "version": "v5.4.8",
+      "sdk_version": "fts5-3.44.2",
+      "status": "plan-only",
+      "evaluation_needed": true,
+      "adoption_status": "planned",
+      "evaluation_criteria": [
+        "Local FTS5 index",
+        "Opt-in user control",
+        "No document text without consent"
+      ],
+      "documentation_url": "https://sqlite.org/fts5/"
+    },
+    {
+      "apple_framework": "AppIntents",
+      "apple_capability": "InspectPdfIntent / App Shortcuts",
+      "alternative_sdk": "Android Slices",
+      "platform": "android",
+      "version": "v1.2.0",
+      "sdk_version": "v1.2.0",
+      "status": "plan-only",
+      "evaluation_needed": true,
+      "adoption_status": "planned",
+      "evaluation_criteria": [
+        "Read-only intent via Shortcuts/Federated Actions",
+        "No write/mutation path",
+        "Policy gate parity"
+      ],
+      "documentation_url": "https://developer.android.com/guide/slices"
+    },
+    {
+      "apple_framework": "AppIntents",
+      "apple_capability": "InspectPdfIntent / App Shortcuts",
+      "alternative_sdk": "Windows App Model / App Launch",
+      "platform": "windows",
+      "version": "v1.0.0",
+      "sdk_version": "v1.0.0",
+      "status": "plan-only",
+      "evaluation_needed": true,
+      "adoption_status": "planned",
+      "evaluation_criteria": [
+        "App launch via deep links / URI schemes",
+        "Read-only intent surface",
+        "No write/mutation path"
+      ],
+      "documentation_url": "https://learn.microsoft.com/windows/uwp/app-launching"
+    },
+    {
+      "apple_framework": "QuickLookThumbnailing",
+      "apple_capability": "QLThumbnailProvider",
+      "alternative_sdk": "PDFium thumbnail pipeline",
+      "platform": "linux",
+      "version": "v0.9.1",
+      "sdk_version": "pdfium-0.9.1",
+      "status": "plan-only",
+      "evaluation_needed": true,
+      "adoption_status": "planned",
+      "evaluation_criteria": [
+        "150 dpi page thumbnails",
+        "Recents/attachment consistency",
+        "CPU budget"
+      ],
+      "documentation_url": "https://pypdfium2.readthedocs.io/"
+    },
+    {
+      "apple_framework": "BackgroundTasks",
+      "apple_capability": "BGProcessingTaskRequest / BGTaskScheduler",
+      "alternative_sdk": "WorkManager",
+      "platform": "android",
+      "version": "v2.11.0",
+      "sdk_version": "workmanager-2.11.0",
+      "status": "supported",
+      "evaluation_needed": false,
+      "adoption_status": "adopted",
+      "evaluation_criteria": [
+        "Scheduled long OCR/scan tasks",
+        "Power manager constraints",
+        "Opt-in scheduling"
+      ],
+      "documentation_url": "https://developer.android.com/guide/workmanager"
+    },
+    {
+      "apple_framework": "BackgroundTasks",
+      "apple_capability": "BGProcessingTaskRequest / BGTaskScheduler",
+      "alternative_sdk": "Windows Background Tasks",
+      "platform": "windows",
+      "version": "v2.0.0",
+      "sdk_version": "windows.taskmanager-2.0.0",
+      "status": "supported",
+      "evaluation_needed": false,
+      "adoption_status": "adopted",
+      "evaluation_criteria": [
+        "Periodic/limited background tasks",
+        "Power-aware scheduling",
+        "Opt-in"
+      ],
+      "documentation_url": "https://learn.microsoft.com/windows/windows-app-sdk/breadth/background-tasks"
+    },
+    {
+      "apple_framework": "OSLog",
+      "apple_capability": "OSLog / Logger",
+      "alternative_sdk": "tracing + OpenTelemetry",
+      "platform": "windows",
+      "version": "v0.1.75",
+      "sdk_version": "tracing-0.1.75",
+      "status": "plan-only",
+      "evaluation_needed": true,
+      "adoption_status": "planned",
+      "evaluation_criteria": [
+        "Privacy-safe structured fields",
+        "Opt-in telemetry",
+        "No document text by default"
+      ],
+      "documentation_url": "https://crates.io/crates/tracing"
+    },
+    {
+      "apple_framework": "Speech",
+      "apple_capability": "AVSpeechSynthesizer / read-aloud",
+      "alternative_sdk": "Web Speech API",
+      "platform": "android",
+      "version": "v1.0.0",
+      "sdk_version": "speech-1.0.0",
+      "status": "plan-only",
+      "evaluation_needed": true,
+      "adoption_status": "planned",
+      "evaluation_criteria": [
+        "Read-aloud accessibility",
+        "Local-only synthesis where available",
+        "Opt-in",
+        "No cloud default"
+      ],
+      "documentation_url": "https://developer.mozilla.org/docs/Web/API/Web_Speech_API"
+    },
+    {
+      "apple_framework": "Translation",
+      "apple_capability": "Translation / translationPresentation",
+      "alternative_sdk": "DeepL",
+      "platform": "windows",
+      "version": "v3.0.0",
+      "sdk_version": "deepl-client-3.0.0",
+      "status": "plan-only",
+      "evaluation_needed": true,
+      "adoption_status": "planned",
+      "evaluation_criteria": [
+        "User opt-in for translation",
+        "Local fallback where available",
+        "No default cloud"
+      ],
+      "documentation_url": "https://api.deepl.com/"
+    },
+    {
+      "apple_framework": "CryptoTokenKit",
+      "apple_capability": "TKTokenWatcher / token identity",
+      "alternative_sdk": "Android Keystore",
+      "platform": "android",
+      "version": "v1.2.0",
+      "sdk_version": "keystore-1.2.0",
+      "status": "supported",
+      "evaluation_needed": false,
+      "adoption_status": "adopted",
+      "evaluation_criteria": [
+        "Hardware-backed keys",
+        "Token identity matching",
+        "Local-only",
+        "No cloud default"
+      ],
+      "documentation_url": "https://developer.android.com/reference/android/security/keystore"
+    }
+  ]
+}

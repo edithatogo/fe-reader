@@ -89,4 +89,5 @@
 - [ ] Task: Evaluate `GroupActivities`/`MultipeerConnectivity` for local collaboration without cloud services.
 - [ ] Task: Evaluate bleeding-edge GPU frontier (`wgpu`, `vello`, `skia-safe`) across macOS/iOS/Android/Linux/Windows behind `rendering_performance_promotion`; keep CPU/PDFium fallback mandatory and no GPU default.
 - [ ] Task: Evaluate `frontier_intelligence_preview` (local ML/RAG) parity across Android (ML Kit GenAI), Windows (ONNX/DirectML) and Linux (Candle/Burn) without enabling defaults or network access.
+- [ ] Task: Evaluate PaperKit alternatives (tldraw SDK, Excalidraw, Windows Ink) and cross-platform ink/markup SDKs across Android/Linux/Windows; record per-alternative version in `contracts/cross_platform/gap_alternatives.json`.
 - [ ] Task: Keep every CG7 item disabled by default and non-blocking for launch; record owner, rollback plan and exit criteria per `docs/bleeding-edge-policy.md`.

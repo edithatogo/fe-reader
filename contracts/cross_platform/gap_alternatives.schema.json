@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.fereader.org/cross_platform/gap_alternatives.schema.json",
+  "title": "Fe Reader Cross-Platform Gap Alternatives",
+  "type": "object",
+  "required": [
+    "version",
+    "alternatives",
+    "last_updated"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "type": "string",
+      "description": "Semantic version of this alternatives specification (e.g., \"0.1.0\", \"0.2.0-beta\")."
+    },
+    "last_updated": {
+      "type": "string",
+      "format": "date-time",
+      "description": "ISO 8601 timestamp when this alternatives specification was last updated."
+    },
+    "alternatives": {
+      "type": "array",
+      "description": "List of platform capability alternatives with versioned mapping information.",
+      "items": {
+        "type": "object",
+        "required": [
+          "apple_framework",
+          "apple_capability",
+          "alternative_sdk",
+          "platform",
+          "version",
+          "status",
+          "evaluation_needed"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "apple_framework": {
+            "type": "string",
+            "description": "Apple framework or capability name as referenced in contracts/apple-platform-parity.json"
+          },
+          "apple_capability": {
+            "type": "string",
+            "description": "Detailed capability name (e.g., \"PaperKit\", \"Vision\", \"MetalFX\")"
+          },
+          "alternative_sdk": {
+            "type": "string",
+            "description": "Official alternative SDK or API for this capability on non-Apple platforms"
+          },
+          "platform": {
+            "type": "string",
+            "enum": ["android", "linux", "windows"],
+            "description": "Target platform for the alternative SDK"
+          },
+          "version": {
+            "type": "string",
+            "description": "Version of the alternative SDK/API (e.g., \"v1.2.3\", \"v0.9.0\")"
+          },
+          "sdk_version": {
+            "type": "string",
+            "description": "Specific SDK version that implements this alternative (e.g., \"v0.9.0\", \"v0.10.0-rc1\")"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["supported", "plan-only", "documented-limitation", "external-gate"],
+            "description": "Implementation status of the alternative on the target platform"
+          },
+          "evaluation_needed": {
+            "type": "boolean",
+            "description": "Whether a dedicated evaluation effort is required before this alternative can be considered viable"
+          },
+          "adoption_status": {
+            "type": "string",
+            "enum": ["planned", "in_progress", "evaluated", "adopted", "rejected"],
+            "description": "Current status of adoption effort"
+          },
+          "evaluation_criteria": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Criteria needed to evaluate this alternative for adoption"
+          },
+          "documentation_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "URL to documentation or proof-of-concept for this alternative"
+          }
+        }
+      }
+    }
+  }
+}
