@@ -1,0 +1,6 @@
+Conductor-Track: track-CC-attachments-forms-standards-macos
+Conductor-Phase: CC2
+Conductor-Task: CC2.3
+Review: conductor-review passed
+Validation: cargo clippy -- -D warnings + cargo test + swiftc + conductor_lifecycle_check.py
+CI: pending
