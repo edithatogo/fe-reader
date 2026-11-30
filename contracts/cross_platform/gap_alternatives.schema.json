@@ -61,7 +61,11 @@
           },
           "platform": {
             "type": "string",
-            "enum": ["android", "linux", "windows"],
+            "enum": [
+              "android",
+              "linux",
+              "windows"
+            ],
             "description": "Target platform for the alternative SDK."
           },
           "version": {
@@ -74,7 +78,12 @@
           },
           "status": {
             "type": "string",
-            "enum": ["supported", "plan-only", "documented-limitation", "external-gate"],
+            "enum": [
+              "supported",
+              "plan-only",
+              "documented-limitation",
+              "external-gate"
+            ],
             "description": "Implementation status of the alternative on the target platform."
           },
           "evaluation_needed": {
@@ -83,7 +92,11 @@
           },
           "approach": {
             "type": "string",
-            "enum": ["native_api", "platform_sdk", "third_party"],
+            "enum": [
+              "native_api",
+              "platform_sdk",
+              "third_party"
+            ],
             "description": "native_api = OS-provided; platform_sdk = first-party vendor SDK (AndroidX, WinUI, .NET); third_party = external library."
           },
           "native_option": {
@@ -96,7 +109,13 @@
           },
           "adoption_status": {
             "type": "string",
-            "enum": ["planned", "in_progress", "evaluated", "adopted", "rejected"],
+            "enum": [
+              "planned",
+              "in_progress",
+              "evaluated",
+              "adopted",
+              "rejected"
+            ],
             "description": "Current status of adoption effort."
           },
           "evaluation_criteria": {
@@ -114,6 +133,15 @@
           "notes": {
             "type": "string",
             "description": "Short rationale or constraint note."
+          },
+          "shared_engine": {
+            "type": "string",
+            "description": "The shared Rust crate optimized for cross-repo consistency when processing this capability (e.g., pdfium-render, hayro, rusqlite, cosmic-text, tantivy, wgpu). Null when no shared engine applies.",
+            "pattern": "^[a-z0-9_-]+$"
+          },
+          "selection_rationale": {
+            "type": "string",
+            "description": "Brief rationale for why native or shared engine is the selection choice (e.g., \"Native: OS integration for signing keys\"; \"Shared: pdfium-render ensures consistent rendering across all platforms\")."
           }
         }
       }

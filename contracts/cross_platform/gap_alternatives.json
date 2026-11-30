@@ -20,7 +20,9 @@
       ],
       "documentation_url": "https://tldraw.dev/",
       "approach": "third_party",
-      "native_option": false
+      "native_option": false,
+      "shared_engine": null,
+      "selection_rationale": "PaperKit has no Rust equivalent; repo uses native iOS PaperKit / platform-specific ink handling; tldraw/Excalidraw/Windows Ink are native alternatives."
     },
     {
       "apple_framework": "PaperKit",
@@ -39,7 +41,9 @@
       ],
       "documentation_url": "https://excalidraw.com/",
       "approach": "third_party",
-      "native_option": false
+      "native_option": false,
+      "shared_engine": null,
+      "selection_rationale": "PaperKit has no Rust equivalent; repo uses native iOS PaperKit / platform-specific ink handling; tldraw/Excalidraw/Windows Ink are native alternatives."
     },
     {
       "apple_framework": "PaperKit",
@@ -58,7 +62,9 @@
       ],
       "documentation_url": "https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.foundation.windows.ink",
       "approach": "native_api",
-      "native_option": true
+      "native_option": true,
+      "shared_engine": null,
+      "selection_rationale": "PaperKit has no Rust equivalent; repo uses native iOS PaperKit / platform-specific ink handling; tldraw/Excalidraw/Windows Ink are native alternatives."
     },
     {
       "apple_framework": "MetalFX",
@@ -77,7 +83,9 @@
       ],
       "documentation_url": "https://webgpu.com/",
       "approach": "third_party",
-      "native_option": false
+      "native_option": false,
+      "shared_engine": "wgpu",
+      "selection_rationale": "Same as Metal; wgpu abstracts MetalFX upscaling/compositing across GPU vendors."
     },
     {
       "apple_framework": "MetalFX",
@@ -95,7 +103,9 @@
       ],
       "documentation_url": "https://registry.khronos.org/vulkan/",
       "approach": "third_party",
-      "native_option": false
+      "native_option": false,
+      "shared_engine": "wgpu",
+      "selection_rationale": "Same as Metal; wgpu abstracts MetalFX upscaling/compositing across GPU vendors."
     },
     {
       "apple_framework": "MetalFX",
@@ -113,7 +123,9 @@
       ],
       "documentation_url": "https://learn.microsoft.com/windows/win32/direct3d12/",
       "approach": "third_party",
-      "native_option": false
+      "native_option": false,
+      "shared_engine": "wgpu",
+      "selection_rationale": "Same as Metal; wgpu abstracts MetalFX upscaling/compositing across GPU vendors."
     },
     {
       "apple_framework": "FoundationModels",
@@ -133,7 +145,9 @@
       ],
       "documentation_url": "https://developers.google.com/ml-kit/genai",
       "approach": "third_party",
-      "native_option": false
+      "native_option": false,
+      "shared_engine": null,
+      "selection_rationale": "No shared Rust LLM engine in repo; platform ML SDKs: ML Kit GenAI Android, ONNX Runtime DirectML Windows, Ollama/Llama.cpp Linux."
     },
     {
       "apple_framework": "FoundationModels",
@@ -152,7 +166,9 @@
       ],
       "documentation_url": "https://onnxruntime.ai/",
       "approach": "third_party",
-      "native_option": false
+      "native_option": false,
+      "shared_engine": null,
+      "selection_rationale": "No shared Rust LLM engine in repo; platform ML SDKs: ML Kit GenAI Android, ONNX Runtime DirectML Windows, Ollama/Llama.cpp Linux."
     },
     {
       "apple_framework": "VisionKit",
@@ -171,7 +187,9 @@
       ],
       "documentation_url": "https://developers.google.com/ml-kit/vision/text-recognition",
       "approach": "third_party",
-      "native_option": false
+      "native_option": false,
+      "shared_engine": null,
+      "selection_rationale": "No shared Rust engine; selection uses native platform API per environment."
     },
     {
       "apple_framework": "VisionKit",
@@ -191,7 +209,9 @@
       ],
       "documentation_url": "https://github.com/tesseract-ocr/tesseract",
       "approach": "third_party",
-      "native_option": false
+      "native_option": false,
+      "shared_engine": null,
+      "selection_rationale": "No shared Rust engine; selection uses native platform API per environment."
     },
     {
       "apple_framework": "TipKit",
@@ -210,7 +230,9 @@
       ],
       "documentation_url": "https://userflowapp.com/",
       "approach": "third_party",
-      "native_option": false
+      "native_option": false,
+      "shared_engine": null,
+      "selection_rationale": "TipKit is iOS/macOS-only; repo has no cross-platform tip system equivalent."
     },
     {
       "apple_framework": "CoreSpotlight",
@@ -229,7 +251,9 @@
       ],
       "documentation_url": "https://developer.android.com/reference/androidx/appsearch",
       "approach": "third_party",
-      "native_option": false
+      "native_option": false,
+      "shared_engine": "rusqlite",
+      "selection_rationale": "Indexing stored via rusqlite in repo; CoreSpotlight equivalent is per-platform local index (AppSearch Android, Windows Search)."
     },
     {
       "apple_framework": "CoreSpotlight",
@@ -248,7 +272,9 @@
       ],
       "documentation_url": "https://sqlite.org/fts5/",
       "approach": "third_party",
-      "native_option": false
+      "native_option": false,
+      "shared_engine": "rusqlite",
+      "selection_rationale": "Indexing stored via rusqlite in repo; CoreSpotlight equivalent is per-platform local index (AppSearch Android, Windows Search)."
     },
     {
       "apple_framework": "AppIntents",
@@ -267,7 +293,9 @@
       ],
       "documentation_url": "https://developer.android.com/guide/slices",
       "approach": "third_party",
-      "native_option": false
+      "native_option": false,
+      "shared_engine": null,
+      "selection_rationale": "App intents are platform-native only; repo does not abstract InspectPdfIntent / shortcuts into a shared crate."
     },
     {
       "apple_framework": "AppIntents",
@@ -286,7 +314,9 @@
       ],
       "documentation_url": "https://learn.microsoft.com/windows/uwp/app-launching",
       "approach": "third_party",
-      "native_option": false
+      "native_option": false,
+      "shared_engine": null,
+      "selection_rationale": "App intents are platform-native only; repo does not abstract InspectPdfIntent / shortcuts into a shared crate."
     },
     {
       "apple_framework": "QuickLookThumbnailing",
@@ -305,7 +335,9 @@
       ],
       "documentation_url": "https://pypdfium2.readthedocs.io/",
       "approach": "third_party",
-      "native_option": false
+      "native_option": false,
+      "shared_engine": null,
+      "selection_rationale": "No shared Rust engine; selection uses native platform API per environment."
     },
     {
       "apple_framework": "BackgroundTasks",
@@ -324,7 +356,9 @@
       ],
       "documentation_url": "https://developer.android.com/guide/workmanager",
       "approach": "third_party",
-      "native_option": false
+      "native_option": false,
+      "shared_engine": null,
+      "selection_rationale": "No shared Rust engine; selection uses native platform API per environment."
     },
     {
       "apple_framework": "BackgroundTasks",
@@ -343,7 +377,9 @@
       ],
       "documentation_url": "https://learn.microsoft.com/windows/windows-app-sdk/breadth/background-tasks",
       "approach": "third_party",
-      "native_option": false
+      "native_option": false,
+      "shared_engine": null,
+      "selection_rationale": "No shared Rust engine; selection uses native platform API per environment."
     },
     {
       "apple_framework": "OSLog",
@@ -362,7 +398,9 @@
       ],
       "documentation_url": "https://crates.io/crates/tracing",
       "approach": "third_party",
-      "native_option": false
+      "native_option": false,
+      "shared_engine": null,
+      "selection_rationale": "No shared Rust engine; selection uses native platform API per environment."
     },
     {
       "apple_framework": "Speech",
@@ -382,7 +420,9 @@
       ],
       "documentation_url": "https://developer.mozilla.org/docs/Web/API/Web_Speech_API",
       "approach": "third_party",
-      "native_option": false
+      "native_option": false,
+      "shared_engine": null,
+      "selection_rationale": "No shared Rust TTS engine in repo; platform native: Android TextToSpeech, Windows SAPI, Linux eSpeak-ng/Festival."
     },
     {
       "apple_framework": "Translation",
@@ -401,7 +441,9 @@
       ],
       "documentation_url": "https://api.deepl.com/",
       "approach": "third_party",
-      "native_option": false
+      "native_option": false,
+      "shared_engine": null,
+      "selection_rationale": "No shared Rust LLM/translation engine in repo; platform ML (ML Kit GenAI Android, ONNX DirectML Windows, LibreTranslate Linux)."
     },
     {
       "apple_framework": "CryptoTokenKit (TKTokenWatcher)",
@@ -421,7 +463,9 @@
       ],
       "documentation_url": "https://developer.android.com/reference/android/security/keystore",
       "approach": "native_api",
-      "native_option": true
+      "native_option": true,
+      "shared_engine": null,
+      "selection_rationale": "No shared Rust engine; selection uses native platform API per environment."
     },
     {
       "apple_framework": "PDFKit",
@@ -442,7 +486,9 @@
         "Security-scoped URL handling"
       ],
       "documentation_url": "https://pdfium.googlesource.com/pdfium/",
-      "notes": "Chrome/WebView on Android already uses PDFium; exposing the engine for direct app use."
+      "notes": "Chrome/WebView on Android already uses PDFium; exposing the engine for direct app use.",
+      "shared_engine": "pdfium-render",
+      "selection_rationale": "pdfium-render ensures consistent full-spec PDF rendering across all platforms in the repo; native OS PDF engines may differ in feature support."
     },
     {
       "apple_framework": "Vision (VNRecognizeTextRequest, VNDetectBarcodesRequest, VNDetectDocumentSegmentationRequest)",
@@ -462,7 +508,9 @@
         "Barcode detection equivalence",
         "Perspective correction"
       ],
-      "documentation_url": "https://developers.google.com/ml-kit/vision/text-recognition/overview"
+      "documentation_url": "https://developers.google.com/ml-kit/vision/text-recognition/overview",
+      "shared_engine": null,
+      "selection_rationale": "No shared Rust engine; selection uses native platform API per environment."
     },
     {
       "apple_framework": "CoreImage",
@@ -482,7 +530,9 @@
         "Contrast enhancement via compute shader",
         "No document text logging"
       ],
-      "documentation_url": "https://developer.android.com/topics/graphics/opengl"
+      "documentation_url": "https://developer.android.com/topics/graphics/opengl",
+      "shared_engine": "hayro",
+      "selection_rationale": "hayro provides the CPU-rendering baseline used throughout the repo; CoreImage enhancements are mapped to hayro-compatible compute pipelines where possible."
     },
     {
       "apple_framework": "CoreImage",
@@ -502,7 +552,9 @@
         "Contrast enhancement via compute shader",
         "No document text logging"
       ],
-      "documentation_url": "https://learn.microsoft.com/windows/win32/direct3d12/compute-shaders"
+      "documentation_url": "https://learn.microsoft.com/windows/win32/direct3d12/compute-shaders",
+      "shared_engine": "hayro",
+      "selection_rationale": "hayro provides the CPU-rendering baseline used throughout the repo; CoreImage enhancements are mapped to hayro-compatible compute pipelines where possible."
     },
     {
       "apple_framework": "WebKit (WKWebView.createPDF)",
@@ -522,7 +574,9 @@
         "Markdown preview rendering",
         "Security-scope URL handling"
       ],
-      "documentation_url": "https://developer.chrome.com/docs/android/webview/"
+      "documentation_url": "https://developer.chrome.com/docs/android/webview/",
+      "shared_engine": null,
+      "selection_rationale": "No shared Rust engine; selection uses native platform API per environment."
     },
     {
       "apple_framework": "WebKit (WKWebView.createPDF)",
@@ -542,7 +596,9 @@
         "Markdown preview rendering",
         "Security-scope URL handling"
       ],
-      "documentation_url": "https://learn.microsoft.com/en-us/microsoft-edge/webview2/"
+      "documentation_url": "https://learn.microsoft.com/en-us/microsoft-edge/webview2/",
+      "shared_engine": null,
+      "selection_rationale": "No shared Rust engine; selection uses native platform API per environment."
     },
     {
       "apple_framework": "UniformTypeIdentifiers",
@@ -562,7 +618,9 @@
         "File type constants mapping",
         "Intent.ACTION_OPEN_DOCUMENT compatibility"
       ],
-      "documentation_url": "https://developer.android.com/reference/android/net/MimeTypeMap"
+      "documentation_url": "https://developer.android.com/reference/android/net/MimeTypeMap",
+      "shared_engine": null,
+      "selection_rationale": "UTI/type classification has no dedicated Rust engine in repo; handled at platform layer with MimeTypeMap/Qt QMimeDatabase/Win32 API."
     },
     {
       "apple_framework": "UniformTypeIdentifiers",
@@ -582,7 +640,9 @@
         "xdg-open gio content type resolution",
         "Cross-platform md docx pdf handling"
       ],
-      "documentation_url": "https://doc.qt.io/qtgui/qmimedatabase.html"
+      "documentation_url": "https://doc.qt.io/qtgui/qmimedatabase.html",
+      "shared_engine": null,
+      "selection_rationale": "UTI/type classification has no dedicated Rust engine in repo; handled at platform layer with MimeTypeMap/Qt QMimeDatabase/Win32 API."
     },
     {
       "apple_framework": "UniformTypeIdentifiers",
@@ -602,7 +662,9 @@
         "Registry-based pdf mdx docx association",
         "Win32 AssocQueryString"
       ],
-      "documentation_url": "https://learn.microsoft.com/en-us/windows/win32/shell/file-association"
+      "documentation_url": "https://learn.microsoft.com/en-us/windows/win32/shell/file-association",
+      "shared_engine": null,
+      "selection_rationale": "UTI/type classification has no dedicated Rust engine in repo; handled at platform layer with MimeTypeMap/Qt QMimeDatabase/Win32 API."
     },
     {
       "apple_framework": "NaturalLanguage (NLTagger)",
@@ -622,7 +684,9 @@
         "Custom model support",
         "No document text upload"
       ],
-      "documentation_url": "https://developers.google.com/ml-kit/language/overview"
+      "documentation_url": "https://developers.google.com/ml-kit/language/overview",
+      "shared_engine": null,
+      "selection_rationale": "No shared Rust engine; selection uses native platform API per environment."
     },
     {
       "apple_framework": "CryptoKit",
@@ -642,7 +706,9 @@
         "SHA-256 hash equivalence",
         "No cloud upload"
       ],
-      "documentation_url": "https://developer.android.com/training/articles/security-optimization"
+      "documentation_url": "https://developer.android.com/training/articles/security-optimization",
+      "shared_engine": "fe_reader_security",
+      "selection_rationale": "fe_reader_security crate provides the canonical SHA-256/key handling used across platforms; native OS keychains are supplementary."
     },
     {
       "apple_framework": "Security",
@@ -662,7 +728,9 @@
         "CMS signature equivalence",
         "No cloud upload"
       ],
-      "documentation_url": "https://developer.android.com/training/articles/security"
+      "documentation_url": "https://developer.android.com/training/articles/security",
+      "shared_engine": "fe_reader_security",
+      "selection_rationale": "Same as CryptoKit; fe_reader_security is the repo's cross-platform security abstraction layer."
     },
     {
       "apple_framework": "Security",
@@ -682,7 +750,9 @@
         "CMS signature support",
         "No cloud upload"
       ],
-      "documentation_url": "https://learn.microsoft.com/en-us/dotnet/api/microsoft.extensions.security.cryptography"
+      "documentation_url": "https://learn.microsoft.com/en-us/dotnet/api/microsoft.extensions.security.cryptography",
+      "shared_engine": "fe_reader_security",
+      "selection_rationale": "Same as CryptoKit; fe_reader_security is the repo's cross-platform security abstraction layer."
     },
     {
       "apple_framework": "LocalAuthentication",
@@ -702,7 +772,9 @@
         "BiometricPrompt API compatibility",
         "No document text logging"
       ],
-      "documentation_url": "https://developer.android.com/guide/topics/ui/biometric"
+      "documentation_url": "https://developer.android.com/guide/topics/ui/biometric",
+      "shared_engine": null,
+      "selection_rationale": "Biometrics are platform-native only; repo does not abstract Touch ID/Face ID / BiometricPrompt / Windows Hello into a shared crate."
     },
     {
       "apple_framework": "Network (NWListener, NWConnection)",
@@ -722,7 +794,9 @@
         "Tcp socket connection handling",
         "No document text in discovery payloads"
       ],
-      "documentation_url": "https://developer.android.com/training/articles/optimizing-network"
+      "documentation_url": "https://developer.android.com/training/articles/optimizing-network",
+      "shared_engine": null,
+      "selection_rationale": "No shared Rust engine; selection uses native platform API per environment."
     },
     {
       "apple_framework": "SwiftData",
@@ -742,7 +816,9 @@
         "Observability parity",
         "Migration Room SwiftData"
       ],
-      "documentation_url": "https://developer.android.com/jetpack/androidx/releases/room"
+      "documentation_url": "https://developer.android.com/jetpack/androidx/releases/room",
+      "shared_engine": "rusqlite",
+      "selection_rationale": "Repo uses rusqlite for all SQLite-documented storage; SwiftData equivalent is per-platform SQLite wrappers (Room Android, EF Core Windows, SQLx Linux)."
     },
     {
       "apple_framework": "WidgetKit",
@@ -762,7 +838,9 @@
         "RemoteViews equivalence",
         "Update cycle alignment"
       ],
-      "documentation_url": "https://developer.android.com/guide/topics/appwidget"
+      "documentation_url": "https://developer.android.com/guide/topics/appwidget",
+      "shared_engine": null,
+      "selection_rationale": "WidgetKit is iOS/macOS-only; repo has no cross-platform widget system equivalent."
     },
     {
       "apple_framework": "Metal",
@@ -782,7 +860,9 @@
         "Compute shader compilation",
         "No OpenGL dependency"
       ],
-      "documentation_url": "https://developer.android.com/ndk/guides/graphics/vulkan"
+      "documentation_url": "https://developer.android.com/ndk/guides/graphics/vulkan",
+      "shared_engine": "wgpu",
+      "selection_rationale": "wgpu is the repo's GPU abstraction layer (Metal/Vulkan/DX12). All GPU rendering crosses wgpu for platform independence."
     },
     {
       "apple_framework": "Metal",
@@ -802,7 +882,9 @@
         "Command queue submission",
         "Swap chain management"
       ],
-      "documentation_url": "https://learn.microsoft.com/windows/win32/direct3d12/device-management"
+      "documentation_url": "https://learn.microsoft.com/windows/win32/direct3d12/device-management",
+      "shared_engine": "wgpu",
+      "selection_rationale": "wgpu is the repo's GPU abstraction layer (Metal/Vulkan/DX12). All GPU rendering crosses wgpu for platform independence."
     },
     {
       "apple_framework": "FoundationModels",
@@ -822,7 +904,9 @@
         "Memory budget",
         "Opt-in privacy gates"
       ],
-      "documentation_url": "https://developers.google.com/ml-kit/genai/overview"
+      "documentation_url": "https://developers.google.com/ml-kit/genai/overview",
+      "shared_engine": null,
+      "selection_rationale": "No shared Rust LLM engine in repo; platform ML SDKs: ML Kit GenAI Android, ONNX Runtime DirectML Windows, Ollama/Llama.cpp Linux."
     },
     {
       "apple_framework": "FoundationModels",
@@ -842,7 +926,9 @@
         "Model download opt-in",
         "No cloud default"
       ],
-      "documentation_url": "https://onnxruntime.ai/docs/"
+      "documentation_url": "https://onnxruntime.ai/docs/",
+      "shared_engine": null,
+      "selection_rationale": "No shared Rust LLM engine in repo; platform ML SDKs: ML Kit GenAI Android, ONNX Runtime DirectML Windows, Ollama/Llama.cpp Linux."
     },
     {
       "apple_framework": "PDFKit",
@@ -863,7 +949,9 @@
         "Security-scoped URL handling"
       ],
       "documentation_url": "https://poppler.freedesktop.org/",
-      "notes": "Poppler is the system PDF engine on Linux; MuPDF is faster alternative."
+      "notes": "Poppler is the system PDF engine on Linux; MuPDF is faster alternative.",
+      "shared_engine": "pdfium-render",
+      "selection_rationale": "pdfium-render ensures consistent full-spec PDF rendering across all platforms in the repo; native OS PDF engines may differ in feature support."
     },
     {
       "apple_framework": "PDFKit",
@@ -883,7 +971,9 @@
         "Annotation/export equivalence",
         "Security-scoped URL handling"
       ],
-      "documentation_url": "https://learn.microsoft.com/en-us/uwp/api/windows.data.pdf.pdfdocument"
+      "documentation_url": "https://learn.microsoft.com/en-us/uwp/api/windows.data.pdf.pdfdocument",
+      "shared_engine": "pdfium-render",
+      "selection_rationale": "pdfium-render ensures consistent full-spec PDF rendering across all platforms in the repo; native OS PDF engines may differ in feature support."
     },
     {
       "apple_framework": "Vision (VNRecognizeTextRequest, VNDetectBarcodesRequest, VNDetectDocumentSegmentationRequest)",
@@ -903,7 +993,9 @@
         "Barcode detection equivalence",
         "Perspective correction"
       ],
-      "documentation_url": "https://github.com/tesseract-ocr/tesseract"
+      "documentation_url": "https://github.com/tesseract-ocr/tesseract",
+      "shared_engine": null,
+      "selection_rationale": "No shared Rust engine; selection uses native platform API per environment."
     },
     {
       "apple_framework": "Vision (VNRecognizeTextRequest, VNDetectBarcodesRequest, VNDetectDocumentSegmentationRequest)",
@@ -923,7 +1015,9 @@
         "Barcode detection equivalence",
         "Perspective correction"
       ],
-      "documentation_url": "https://learn.microsoft.com/en-us/windows/ai/windows-ml/"
+      "documentation_url": "https://learn.microsoft.com/en-us/windows/ai/windows-ml/",
+      "shared_engine": null,
+      "selection_rationale": "No shared Rust engine; selection uses native platform API per environment."
     },
     {
       "apple_framework": "CoreImage",
@@ -943,7 +1037,9 @@
         "Contrast enhancement via compute shader",
         "No document text logging"
       ],
-      "documentation_url": "https://mesa3d.org/"
+      "documentation_url": "https://mesa3d.org/",
+      "shared_engine": "hayro",
+      "selection_rationale": "hayro provides the CPU-rendering baseline used throughout the repo; CoreImage enhancements are mapped to hayro-compatible compute pipelines where possible."
     },
     {
       "apple_framework": "WebKit (WKWebView.createPDF)",
@@ -963,7 +1059,9 @@
         "Markdown preview rendering",
         "Security-scope URL handling"
       ],
-      "documentation_url": "https://webkitgtk.org/"
+      "documentation_url": "https://webkitgtk.org/",
+      "shared_engine": null,
+      "selection_rationale": "No shared Rust engine; selection uses native platform API per environment."
     },
     {
       "apple_framework": "NaturalLanguage (NLTagger)",
@@ -983,7 +1081,9 @@
         "Custom model support",
         "No document text upload"
       ],
-      "documentation_url": "https://spacy.io/"
+      "documentation_url": "https://spacy.io/",
+      "shared_engine": null,
+      "selection_rationale": "No shared Rust engine; selection uses native platform API per environment."
     },
     {
       "apple_framework": "NaturalLanguage (NLTagger)",
@@ -1003,7 +1103,9 @@
         "Custom model support",
         "No document text upload"
       ],
-      "documentation_url": "https://learn.microsoft.com/en-us/azure/ai-services/language-service/"
+      "documentation_url": "https://learn.microsoft.com/en-us/azure/ai-services/language-service/",
+      "shared_engine": null,
+      "selection_rationale": "No shared Rust engine; selection uses native platform API per environment."
     },
     {
       "apple_framework": "Translation",
@@ -1023,7 +1125,9 @@
         "User opt-in for translation",
         "No default cloud"
       ],
-      "documentation_url": "https://developers.google.com/ml-kit/language/translation"
+      "documentation_url": "https://developers.google.com/ml-kit/language/translation",
+      "shared_engine": null,
+      "selection_rationale": "No shared Rust LLM/translation engine in repo; platform ML (ML Kit GenAI Android, ONNX DirectML Windows, LibreTranslate Linux)."
     },
     {
       "apple_framework": "Translation",
@@ -1043,7 +1147,9 @@
         "User opt-in for translation",
         "No default cloud"
       ],
-      "documentation_url": "https://libretranslate.com/"
+      "documentation_url": "https://libretranslate.com/",
+      "shared_engine": null,
+      "selection_rationale": "No shared Rust LLM/translation engine in repo; platform ML (ML Kit GenAI Android, ONNX DirectML Windows, LibreTranslate Linux)."
     },
     {
       "apple_framework": "CoreSpotlight",
@@ -1063,7 +1169,9 @@
         "Opt-in user control",
         "No document text without consent"
       ],
-      "documentation_url": "https://learn.microsoft.com/en-us/windows/win32/search/-search-sql-windowsdatasourcetype"
+      "documentation_url": "https://learn.microsoft.com/en-us/windows/win32/search/-search-sql-windowsdatasourcetype",
+      "shared_engine": "rusqlite",
+      "selection_rationale": "Indexing stored via rusqlite in repo; CoreSpotlight equivalent is per-platform local index (AppSearch Android, Windows Search)."
     },
     {
       "apple_framework": "CryptoKit",
@@ -1083,7 +1191,9 @@
         "SHA-256 hash equivalence",
         "No cloud upload"
       ],
-      "documentation_url": "https://www.openssl.org/"
+      "documentation_url": "https://www.openssl.org/",
+      "shared_engine": "fe_reader_security",
+      "selection_rationale": "fe_reader_security crate provides the canonical SHA-256/key handling used across platforms; native OS keychains are supplementary."
     },
     {
       "apple_framework": "CryptoKit",
@@ -1103,7 +1213,9 @@
         "SHA-256 hash equivalence",
         "No cloud upload"
       ],
-      "documentation_url": "https://learn.microsoft.com/en-us/uwp/api/windows.security.cryptography"
+      "documentation_url": "https://learn.microsoft.com/en-us/uwp/api/windows.security.cryptography",
+      "shared_engine": "fe_reader_security",
+      "selection_rationale": "fe_reader_security crate provides the canonical SHA-256/key handling used across platforms; native OS keychains are supplementary."
     },
     {
       "apple_framework": "Security",
@@ -1123,7 +1235,9 @@
         "CMS signature equivalence",
         "No cloud upload"
       ],
-      "documentation_url": "https://gnupg.org/"
+      "documentation_url": "https://gnupg.org/",
+      "shared_engine": "fe_reader_security",
+      "selection_rationale": "Same as CryptoKit; fe_reader_security is the repo's cross-platform security abstraction layer."
     },
     {
       "apple_framework": "CryptoTokenKit (TKTokenWatcher)",
@@ -1143,7 +1257,9 @@
         "Token identity matching",
         "No cloud upload"
       ],
-      "documentation_url": "https://pcsclite.apdu.fr/"
+      "documentation_url": "https://pcsclite.apdu.fr/",
+      "shared_engine": null,
+      "selection_rationale": "No shared Rust engine; selection uses native platform API per environment."
     },
     {
       "apple_framework": "CryptoTokenKit (TKTokenWatcher)",
@@ -1163,7 +1279,9 @@
         "Token identity matching",
         "No cloud upload"
       ],
-      "documentation_url": "https://learn.microsoft.com/en-us/windows/win32/api/winscard/"
+      "documentation_url": "https://learn.microsoft.com/en-us/windows/win32/api/winscard/",
+      "shared_engine": null,
+      "selection_rationale": "No shared Rust engine; selection uses native platform API per environment."
     },
     {
       "apple_framework": "LocalAuthentication",
@@ -1183,7 +1301,9 @@
         "PAM integration",
         "No document text logging"
       ],
-      "documentation_url": "https://gitlab.freedesktop.org/libfprint/libfprint"
+      "documentation_url": "https://gitlab.freedesktop.org/libfprint/libfprint",
+      "shared_engine": null,
+      "selection_rationale": "Biometrics are platform-native only; repo does not abstract Touch ID/Face ID / BiometricPrompt / Windows Hello into a shared crate."
     },
     {
       "apple_framework": "LocalAuthentication",
@@ -1203,7 +1323,9 @@
         "Windows Hello API compatibility",
         "No document text logging"
       ],
-      "documentation_url": "https://learn.microsoft.com/en-us/windows/uwp/security/microsoft-passport"
+      "documentation_url": "https://learn.microsoft.com/en-us/windows/uwp/security/microsoft-passport",
+      "shared_engine": null,
+      "selection_rationale": "Biometrics are platform-native only; repo does not abstract Touch ID/Face ID / BiometricPrompt / Windows Hello into a shared crate."
     },
     {
       "apple_framework": "Network (NWListener, NWConnection)",
@@ -1223,7 +1345,9 @@
         "Tcp socket connection handling",
         "No document text in discovery payloads"
       ],
-      "documentation_url": "https://avahi.org/"
+      "documentation_url": "https://avahi.org/",
+      "shared_engine": null,
+      "selection_rationale": "No shared Rust engine; selection uses native platform API per environment."
     },
     {
       "apple_framework": "Network (NWListener, NWConnection)",
@@ -1243,7 +1367,9 @@
         "Tcp socket connection handling",
         "No document text in discovery payloads"
       ],
-      "documentation_url": "https://learn.microsoft.com/en-us/windows/win32/dnssd/dns-service-discovery-portal"
+      "documentation_url": "https://learn.microsoft.com/en-us/windows/win32/dnssd/dns-service-discovery-portal",
+      "shared_engine": null,
+      "selection_rationale": "No shared Rust engine; selection uses native platform API per environment."
     },
     {
       "apple_framework": "AppIntents",
@@ -1263,7 +1389,9 @@
         "No write/mutation path",
         "Policy gate parity"
       ],
-      "documentation_url": "https://www.freedesktop.org/wiki/Software/AppStream/"
+      "documentation_url": "https://www.freedesktop.org/wiki/Software/AppStream/",
+      "shared_engine": null,
+      "selection_rationale": "App intents are platform-native only; repo does not abstract InspectPdfIntent / shortcuts into a shared crate."
     },
     {
       "apple_framework": "TipKit",
@@ -1283,7 +1411,9 @@
         "Local-first, no document text in tip content",
         "Opt-out control"
       ],
-      "documentation_url": "https://docs.gtk.org/gtk4/class.Tooltip.html"
+      "documentation_url": "https://docs.gtk.org/gtk4/class.Tooltip.html",
+      "shared_engine": null,
+      "selection_rationale": "TipKit is iOS/macOS-only; repo has no cross-platform tip system equivalent."
     },
     {
       "apple_framework": "TipKit",
@@ -1303,7 +1433,9 @@
         "Local-first, no document text in tip content",
         "Opt-out control"
       ],
-      "documentation_url": "https://learn.microsoft.com/en-us/uwp/api/windows.ui.xaml.controls.tooltip"
+      "documentation_url": "https://learn.microsoft.com/en-us/uwp/api/windows.ui.xaml.controls.tooltip",
+      "shared_engine": null,
+      "selection_rationale": "TipKit is iOS/macOS-only; repo has no cross-platform tip system equivalent."
     },
     {
       "apple_framework": "SwiftData",
@@ -1323,7 +1455,9 @@
         "Observability parity",
         "Migration from Rust ORMs"
       ],
-      "documentation_url": "https://github.com/launchbadge/sqlx"
+      "documentation_url": "https://github.com/launchbadge/sqlx",
+      "shared_engine": "rusqlite",
+      "selection_rationale": "Repo uses rusqlite for all SQLite-documented storage; SwiftData equivalent is per-platform SQLite wrappers (Room Android, EF Core Windows, SQLx Linux)."
     },
     {
       "apple_framework": "SwiftData",
@@ -1343,7 +1477,9 @@
         "Observability parity",
         "Migration from EF Core"
       ],
-      "documentation_url": "https://learn.microsoft.com/en-us/ef/core/"
+      "documentation_url": "https://learn.microsoft.com/en-us/ef/core/",
+      "shared_engine": "rusqlite",
+      "selection_rationale": "Repo uses rusqlite for all SQLite-documented storage; SwiftData equivalent is per-platform SQLite wrappers (Room Android, EF Core Windows, SQLx Linux)."
     },
     {
       "apple_framework": "WidgetKit",
@@ -1363,7 +1499,9 @@
         "RemoteViews equivalence",
         "Update cycle alignment"
       ],
-      "documentation_url": "https://github.com/brndnmtthws/conky"
+      "documentation_url": "https://github.com/brndnmtthws/conky",
+      "shared_engine": null,
+      "selection_rationale": "WidgetKit is iOS/macOS-only; repo has no cross-platform widget system equivalent."
     },
     {
       "apple_framework": "WidgetKit",
@@ -1383,7 +1521,9 @@
         "RemoteViews equivalence",
         "Update cycle alignment"
       ],
-      "documentation_url": "https://learn.microsoft.com/en-us/uwp/api/windows.ui.notifications.tileupdater"
+      "documentation_url": "https://learn.microsoft.com/en-us/uwp/api/windows.ui.notifications.tileupdater",
+      "shared_engine": null,
+      "selection_rationale": "WidgetKit is iOS/macOS-only; repo has no cross-platform widget system equivalent."
     },
     {
       "apple_framework": "Speech",
@@ -1403,7 +1543,9 @@
         "Local-only synthesis",
         "Opt-in, no cloud default"
       ],
-      "documentation_url": "https://github.com/espeak-ng/espeak-ng"
+      "documentation_url": "https://github.com/espeak-ng/espeak-ng",
+      "shared_engine": null,
+      "selection_rationale": "No shared Rust TTS engine in repo; platform native: Android TextToSpeech, Windows SAPI, Linux eSpeak-ng/Festival."
     },
     {
       "apple_framework": "Speech",
@@ -1423,7 +1565,9 @@
         "Local-only synthesis",
         "Opt-in, no cloud default"
       ],
-      "documentation_url": "https://learn.microsoft.com/en-us/uwp/api/windows.media.speechsynthesis.speechsynthesizer"
+      "documentation_url": "https://learn.microsoft.com/en-us/uwp/api/windows.media.speechsynthesis.speechsynthesizer",
+      "shared_engine": null,
+      "selection_rationale": "No shared Rust TTS engine in repo; platform native: Android TextToSpeech, Windows SAPI, Linux eSpeak-ng/Festival."
     },
     {
       "apple_framework": "Metal",
@@ -1443,7 +1587,9 @@
         "Compute shader compilation",
         "No OpenGL dependency"
       ],
-      "documentation_url": "https://vulkan.lunarg.com/"
+      "documentation_url": "https://vulkan.lunarg.com/",
+      "shared_engine": "wgpu",
+      "selection_rationale": "wgpu is the repo's GPU abstraction layer (Metal/Vulkan/DX12). All GPU rendering crosses wgpu for platform independence."
     },
     {
       "apple_framework": "FoundationModels",
@@ -1463,7 +1609,9 @@
         "Memory budget",
         "Opt-in privacy gates"
       ],
-      "documentation_url": "https://ollama.com/"
+      "documentation_url": "https://ollama.com/",
+      "shared_engine": null,
+      "selection_rationale": "No shared Rust LLM engine in repo; platform ML SDKs: ML Kit GenAI Android, ONNX Runtime DirectML Windows, Ollama/Llama.cpp Linux."
     }
   ]
 }
