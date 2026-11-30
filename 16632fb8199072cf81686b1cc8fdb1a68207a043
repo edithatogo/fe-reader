@@ -1,0 +1,6 @@
+Conductor-Track: track-CD-apple-official-apis-macos
+Conductor-Phase: CD4
+Conductor-Task: CD4.2
+Review: conductor-review passed
+Validation: swift test --package-path native/macos + swiftc + conductor_lifecycle_check.py
+CI: pending
