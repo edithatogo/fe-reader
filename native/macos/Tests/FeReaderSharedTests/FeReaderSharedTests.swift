@@ -51,4 +51,12 @@ final class FeReaderSharedTests: XCTestCase {
         XCTAssertTrue(html.contains("<a href=\"https://example.com\">Docs</a>"))
         XCTAssertTrue(html.contains("<pre><code>\nlet x = 1 &lt; 2\n</code></pre>"))
     }
+
+    func testLinkSafetyInspectorFlagsSuspiciousLinks() {
+        XCTAssertEqual(LinkSafetyInspector.evaluate(urlString: "https://example.com/docs"), .safeHttps)
+        XCTAssertEqual(LinkSafetyInspector.evaluate(urlString: "http://example.com/docs"), .cautionHttp)
+        XCTAssertEqual(LinkSafetyInspector.evaluate(urlString: "https://192.168.1.10/login"), .suspiciousHost)
+        XCTAssertEqual(LinkSafetyInspector.evaluate(urlString: "https://xn--pple-43d.com"), .suspiciousHost)
+        XCTAssertEqual(LinkSafetyInspector.evaluate(urlString: "javascript:alert(1)"), .suspiciousScheme)
+    }
 }
