@@ -1,0 +1,6 @@
+Conductor-Track: track-CA-macos-multitarget-bundle-extensions
+Conductor-Phase: CA2
+Conductor-Task: merge-pr-67
+Review: conductor-review passed
+Validation: PR #67 checks passed + squash-merged (cd308b0)
+CI: green
