@@ -73,6 +73,11 @@ if [[ "$SKIP_CLI" -eq 0 ]]; then
   if [[ -f "$ROOT_DIR/target/debug/libfe_reader_c_abi.dylib" ]]; then
     cp "$ROOT_DIR/target/debug/libfe_reader_c_abi.dylib" "$APP_BUNDLE/Contents/Resources/libfe_reader_c_abi.dylib"
   fi
+  if swift build --package-path "$ROOT_DIR/native/macos" --build-system native --product FeReaderXPCWorker >/dev/null 2>&1; then
+    mkdir -p "$APP_BUNDLE/Contents/XPCServices"
+    cp "$ROOT_DIR/native/macos/.build/debug/FeReaderXPCWorker" "$APP_BUNDLE/Contents/XPCServices/FeReaderXPCWorker"
+    chmod +x "$APP_BUNDLE/Contents/XPCServices/FeReaderXPCWorker"
+  fi
 fi
 
 if pgrep -x "$APP_NAME" >/dev/null 2>&1; then
