@@ -1,0 +1,5 @@
+Conductor-Track: track-BZ-macos-native-platform-capabilities
+Conductor-Phase: BZ5
+Conductor-Task: BZ5.2
+Validation: cargo test + swiftc + conductor_lifecycle_check.py
+CI: pending
