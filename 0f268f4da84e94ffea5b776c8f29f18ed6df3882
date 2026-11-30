@@ -1,0 +1,1 @@
+{"track":"track-CE-frontier-apple-kits-macos","phase":"CE1","task":"multi-format-markdown-barcodes","validation":"swiftc -warnings-as-errors + swift test (3/3) + macos_ui_conformance_check.py + conductor_lifecycle_check.py"}
