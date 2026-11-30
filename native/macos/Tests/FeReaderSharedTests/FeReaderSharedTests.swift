@@ -1,3 +1,4 @@
+import SwiftData
 import XCTest
 @testable import FeReaderShared
 
@@ -15,5 +16,8 @@ final class FeReaderSharedTests: XCTestCase {
         XCTAssertEqual(loaded.count, 1)
         XCTAssertEqual(loaded.first?.fileName, "sample.pdf")
         XCTAssertEqual(loaded.first?.pageCount, 3)
+
+        let raw = try container.mainContext.fetch(FetchDescriptor<SavedRecentRecord>())
+        XCTAssertNotNil(raw.first?.resolveSecurityScopedURL())
     }
 }

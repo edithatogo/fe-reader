@@ -75,6 +75,7 @@ struct FeReaderApp: App {
                 .frame(minWidth: 1020, minHeight: 680)
                 .onAppear {
                     NSWindow.allowsAutomaticWindowTabbing = true
+                    AppDelegate.sharedAppState = appState
                     appState.openVerificationFixtureIfNeeded()
                     scheduleCaptureIfRequested()
                 }
@@ -130,17 +131,87 @@ struct FeReaderApp: App {
                     .disabled(appState.document.phase != .open)
             }
         }
+
+        Settings {
+            FeReaderSettingsView()
+                .environmentObject(appState)
+        }
+    }
+}
+
+struct FeReaderSettingsView: View {
+    @EnvironmentObject private var appState: AppState
+
+    var body: some View {
+        Form {
+            Section("Security & Approval") {
+                Toggle("Require Touch ID / Auth for Redact & Delete", isOn: $appState.requireBiometricForHighRisk)
+                Toggle("Save mutations in place (with .fe-backup)", isOn: $appState.saveInPlace)
+            }
+            Section("System & Local Intelligence (Opt-In)") {
+                Toggle("Index opened PDFs in local Spotlight", isOn: $appState.enableSpotlightIndexing)
+                Toggle("Enable on-device FoundationModels summary & Q&A", isOn: $appState.enableLocalAISummary)
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 440, height: 220)
     }
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    static weak var sharedAppState: AppState?
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
+        NSApp.registerServicesMenuSendTypes([], returnTypes: [.tiff, .png, .pdf])
+    }
+
+    @MainActor
+    @objc func validRequestor(
+        forSendType sendType: NSPasteboard.PasteboardType?,
+        returnType: NSPasteboard.PasteboardType?
+    ) -> Any? {
+        if sendType == nil,
+           let returnType,
+           [NSPasteboard.PasteboardType.tiff, .png, .pdf].contains(returnType) {
+            return ContinuityCameraReceiver.shared
+        }
+        return nil
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         true
+    }
+}
+
+@MainActor
+final class ContinuityCameraReceiver: NSObject {
+    static let shared = ContinuityCameraReceiver()
+
+    @objc func readSelection(from pboard: NSPasteboard) -> Bool {
+        if let pdfData = pboard.data(forType: .pdf),
+           let doc = PDFDocument(data: pdfData) {
+            return saveAndOpenScannedPDF(doc)
+        }
+        if let image = NSImage(pasteboard: pboard),
+           let page = PDFPage(image: image) {
+            let doc = PDFDocument()
+            doc.insert(page, at: 0)
+            return saveAndOpenScannedPDF(doc)
+        }
+        return false
+    }
+
+    private func saveAndOpenScannedPDF(_ doc: PDFDocument) -> Bool {
+        let savePanel = NSSavePanel()
+        savePanel.allowedContentTypes = [.pdf]
+        savePanel.nameFieldStringValue = "Scanned-Document.pdf"
+        savePanel.title = "Save Continuity Camera Scan As"
+        guard savePanel.runModal() == .OK, let dest = savePanel.url else { return false }
+        guard doc.write(to: dest) else { return false }
+        AppDelegate.sharedAppState?.openDocument(at: dest)
+        return true
     }
 }
 
@@ -371,6 +442,7 @@ final class AppState: ObservableObject {
     @Published var detectedEntities: [String] = []
     @Published var enableSpotlightIndexing: Bool = false
     @Published var aiSummaryText: String = ""
+    @Published var aiQuestion: String = ""
     @Published var enableLocalAISummary: Bool = false
     @Published var showTranslationSheet: Bool = false
     @Published var showPencilKitMarkup: Bool = false
@@ -1020,6 +1092,125 @@ final class AppState: ObservableObject {
         aiSummaryText = "FoundationModels is not available on this macOS version."
     }
 
+    func askDocumentLocally() {
+        let q = aiQuestion.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard enableLocalAISummary, !q.isEmpty else { return }
+        guard let pdf = document.pdfDocument,
+              let page = pdf.page(at: document.currentPageIndex) else { return }
+        let pageText = (page.string?.isEmpty == false ? page.string! : ocrText)
+        guard !pageText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            aiSummaryText = "No text on current page. Run OCR first for scanned pages."
+            return
+        }
+        #if canImport(FoundationModels)
+        if #available(macOS 26.0, *) {
+            aiSummaryText = "Answering on-device with citations…"
+            let snippet = String(pageText.prefix(4000))
+            Task {
+                do {
+                    let session = LanguageModelSession()
+                    let reply = try await session.respond(
+                        to: "Answer the question using ONLY the provided page text and include short verbatim quotes as citations.\n\nQuestion: \(q)\n\nPage Text:\n\(snippet)",
+                        generating: LocalPdfQaResponse.self
+                    )
+                    let c = reply.content
+                    let formatted = c.answer + (c.citations.isEmpty ? "" : "\n\nCitations:\n• " + c.citations.joined(separator: "\n• "))
+                    await MainActor.run {
+                        self.aiSummaryText = formatted
+                    }
+                } catch {
+                    await MainActor.run {
+                        self.aiSummaryText = "FoundationModels Q&A failed: \(error.localizedDescription)"
+                    }
+                }
+            }
+            return
+        }
+        #endif
+        aiSummaryText = "FoundationModels is not available on this macOS version."
+    }
+
+    func makeSearchablePDF() {
+        guard let pdf = document.pdfDocument, let inputURL = document.fileURL else { return }
+        let savePanel = NSSavePanel()
+        savePanel.allowedContentTypes = [.pdf]
+        savePanel.nameFieldStringValue = inputURL.deletingPathExtension().lastPathComponent + "-searchable.pdf"
+        savePanel.title = "Save Searchable PDF As"
+        guard savePanel.runModal() == .OK, let destURL = savePanel.url else { return }
+
+        statusText = "Building searchable PDF via Vision + CoreGraphics…"
+        let pageCount = pdf.pageCount
+        Task.detached {
+            let outData = NSMutableData()
+            guard let consumer = CGDataConsumer(data: outData as CFMutableData),
+                  let ctx = CGContext(consumer: consumer, mediaBox: nil, nil) else {
+                await MainActor.run { self.statusText = "Failed to create CGPDFContext" }
+                return
+            }
+
+            for idx in 0..<pageCount {
+                guard let page = pdf.page(at: idx) else { continue }
+                var box = page.bounds(for: .mediaBox)
+                ctx.beginPage(mediaBox: &box)
+                ctx.saveGState()
+                page.draw(with: .mediaBox, to: ctx)
+                ctx.restoreGState()
+
+                let scale: CGFloat = 2.0
+                let thumb = page.thumbnail(
+                    of: NSSize(width: max(box.width * scale, 600), height: max(box.height * scale, 800)),
+                    for: .mediaBox
+                )
+                if let cgImage = thumb.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+                    let req = VNRecognizeTextRequest()
+                    req.recognitionLevel = .accurate
+                    req.usesLanguageCorrection = true
+                    let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
+                    try? handler.perform([req])
+                    for obs in req.results ?? [] {
+                        guard let cand = obs.topCandidates(1).first else { continue }
+                        let bb = obs.boundingBox
+                        let x = box.origin.x + bb.origin.x * box.width
+                        let y = box.origin.y + bb.origin.y * box.height
+                        let fontSize = max(bb.height * box.height * 0.85, 6.0)
+                        ctx.saveGState()
+                        ctx.setTextDrawingMode(.invisible)
+                        let attrs: [NSAttributedString.Key: Any] = [
+                            .font: NSFont.systemFont(ofSize: fontSize),
+                        ]
+                        let line = CTLineCreateWithAttributedString(NSAttributedString(string: cand.string, attributes: attrs))
+                        ctx.textPosition = CGPoint(x: x, y: y)
+                        CTLineDraw(line, ctx)
+                        ctx.restoreGState()
+                    }
+                }
+                ctx.endPage()
+            }
+            ctx.closePDF()
+
+            do {
+                try (outData as Data).write(to: destURL, options: .atomic)
+                await MainActor.run { [weak self] in
+                    self?.openDocument(at: destURL)
+                    self?.statusText = "Saved searchable PDF: \(destURL.lastPathComponent)"
+                }
+            } catch {
+                await MainActor.run { [weak self] in
+                    self?.statusText = "Failed to save searchable PDF: \(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    func probeKeychainSigningIdentities() {
+        authenticateHighRiskIfRequired(reason: "Inspect local Keychain signing identities") { [weak self] in
+            let identities = KeychainCmsSigner.availableIdentityNames()
+            self?.statusText = identities.isEmpty
+                ? "No local Keychain signing identities found"
+                : "Keychain identities: \(identities.joined(separator: ", "))"
+        }
+    }
+
     private func runApprovedMutation(
         title: String,
         suggestedSuffix: String,
@@ -1436,6 +1627,8 @@ struct InspectorPanel: View {
                 HStack {
                     Button("OCR Current Page") { appState.recognizeTextOnCurrentPage() }
                         .disabled(appState.document.phase != .open)
+                    Button("Make Searchable PDF…") { appState.makeSearchablePDF() }
+                        .disabled(appState.document.phase != .open)
                     Button("Translate…") { appState.showTranslationSheet = true }
                         .disabled(appState.document.phase != .open && appState.ocrText.isEmpty)
                     Button("HTML/Text → PDF…") { appState.convertFileToPDF() }
@@ -1491,12 +1684,18 @@ struct InspectorPanel: View {
                 if appState.enableLocalAISummary {
                     Button("Summarize Page Locally") { appState.summarizeCurrentPageLocally() }
                         .disabled(appState.document.phase != .open)
+                    HStack {
+                        TextField("Ask about current page…", text: $appState.aiQuestion)
+                        Button("Ask") { appState.askDocumentLocally() }
+                            .disabled(appState.document.phase != .open || appState.aiQuestion.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
                     if !appState.aiSummaryText.isEmpty {
                         Text(appState.aiSummaryText)
                             .font(.caption)
                             .textSelection(.enabled)
                     }
                 }
+                Button("Keychain Signing IDs") { appState.probeKeychainSigningIdentities() }
             }
 
             if let sec = appState.securityReport {
@@ -1943,6 +2142,50 @@ struct InspectPdfIntent: AppIntent {
         return .result(value: output)
     }
 }
+
+struct FeReaderShortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] {
+        AppShortcut(
+            intent: InspectPdfIntent(),
+            phrases: ["Inspect PDF in \(.applicationName)"],
+            shortTitle: "Inspect PDF",
+            systemImageName: "doc.text.magnifyingglass"
+        )
+    }
+}
+
+enum KeychainCmsSigner {
+    static func availableIdentityNames() -> [String] {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassIdentity,
+            kSecMatchLimit as String: kSecMatchLimitAll,
+            kSecReturnRef as String: true,
+        ]
+        var result: AnyObject?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let items = result as? [SecIdentity] else {
+            return []
+        }
+        return items.compactMap { identity in
+            var cert: SecCertificate?
+            guard SecIdentityCopyCertificate(identity, &cert) == errSecSuccess, let cert else {
+                return nil
+            }
+            return SecCertificateCopySubjectSummary(cert) as String?
+        }
+    }
+}
+
+#if canImport(FoundationModels)
+@available(macOS 26.0, *)
+@Generable
+struct LocalPdfQaResponse {
+    @Guide(description: "Concise answer grounded strictly in the provided PDF page text.")
+    var answer: String
+    @Guide(description: "Short verbatim quotes from the page supporting the answer.")
+    var citations: [String]
+}
+#endif
 
 // MARK: - PDFKit Views
 
