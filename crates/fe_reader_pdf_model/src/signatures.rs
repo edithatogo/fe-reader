@@ -202,6 +202,176 @@ pub fn inspect_signatures_bytes(bytes: &[u8]) -> Result<PdfSignaturesReport, FeE
     })
 }
 
+/// Prepared incremental signature placeholder awaiting detached CMS bytes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PreparedPdfSignature {
+    /// Intermediate PDF bytes containing the `/Contents <00...>` placeholder.
+    #[serde(skip_serializing)]
+    pub prepared_bytes: Vec<u8>,
+    /// Exact `/ByteRange [0, len1, off2, len2]` values.
+    pub byte_range: [u64; 4],
+    /// Hex-encoded concatenated byte slices that must be signed by CMS.
+    pub signed_data_hex: String,
+    /// Reserved `/Contents` capacity in raw bytes.
+    pub reserved_bytes: usize,
+}
+
+fn find_last_startxref(bytes: &[u8]) -> Result<u64, FeError> {
+    let text = String::from_utf8_lossy(bytes);
+    let idx = text
+        .rfind("startxref")
+        .ok_or_else(|| FeError::new(FeErrorKind::Parse, "missing startxref"))?;
+    text[idx + "startxref".len()..]
+        .split_whitespace()
+        .next()
+        .and_then(|n| n.parse().ok())
+        .ok_or_else(|| FeError::new(FeErrorKind::Parse, "unreadable startxref"))
+}
+
+fn escape_pdf_literal(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('(');
+    for ch in s.chars() {
+        if matches!(ch, '(' | ')' | '\\') {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out.push(')');
+    out
+}
+
+/// Appends an incremental `/Type /Sig` revision with a fixed-size `/Contents` placeholder
+/// and computes the exact `/ByteRange` and detached data bytes to sign.
+pub fn prepare_signature_placeholder_bytes(
+    input: &[u8],
+    signer_name: &str,
+    reason: Option<&str>,
+    reserve_bytes: usize,
+) -> Result<PreparedPdfSignature, FeError> {
+    if reserve_bytes < 64 {
+        return Err(FeError::new(
+            FeErrorKind::Parse,
+            "reserve_bytes must be at least 64",
+        ));
+    }
+    let doc = Document::load_mem(input)
+        .map_err(|err| FeError::new(FeErrorKind::Parse, format!("lopdf parse failed: {err}")))?;
+    if matches!(
+        doc.reference_table.cross_reference_type,
+        lopdf::xref::XrefType::CrossReferenceStream
+    ) {
+        return Err(FeError::new(
+            FeErrorKind::Parse,
+            "incremental signature append is not supported for xref-stream PDFs",
+        ));
+    }
+    let root = doc
+        .trailer
+        .get(b"Root")
+        .and_then(|o| o.as_reference())
+        .map_err(|err| FeError::new(FeErrorKind::Parse, format!("missing /Root: {err}")))?;
+    let prev = find_last_startxref(input)?;
+    let sig_id = doc.max_id + 1;
+    let size = sig_id + 1;
+
+    let mut out = input.to_vec();
+    if !out.ends_with(b"\n") {
+        out.push(b'\n');
+    }
+    let sig_offset = out.len();
+    let hex_len = reserve_bytes * 2;
+    let placeholder_hex = "0".repeat(hex_len);
+    let reason_entry = reason
+        .filter(|r| !r.trim().is_empty())
+        .map(|r| format!("/Reason {}", escape_pdf_literal(r)))
+        .unwrap_or_default();
+    let br_placeholder = format!("{:010} {:010} {:010} {:010}", 0, 0, 0, 0);
+
+    let sig_prefix = format!(
+        "{sig_id} 0 obj\n<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached /Name {} {reason_entry} /ByteRange [",
+        escape_pdf_literal(signer_name)
+    );
+    let br_marker_offset = sig_offset + sig_prefix.len();
+    let sig_mid = format!("{br_placeholder}] /Contents <");
+    let contents_hex_offset = br_marker_offset + sig_mid.len();
+    let contents_end_offset = contents_hex_offset + hex_len + 1; // +1 for '>'
+    let sig_suffix = " >>\nendobj\n";
+
+    out.extend_from_slice(sig_prefix.as_bytes());
+    out.extend_from_slice(sig_mid.as_bytes());
+    out.extend_from_slice(placeholder_hex.as_bytes());
+    out.push(b'>');
+    out.extend_from_slice(sig_suffix.as_bytes());
+
+    let xref_offset = out.len();
+    let trailer = format!(
+        "xref\n0 1\n0000000000 65535 f \n{sig_id} 1\n{sig_offset:010} 00000 n \ntrailer\n<< /Size {size} /Root {} {} R /Prev {prev} >>\nstartxref\n{xref_offset}\n%%EOF\n",
+        root.0, root.1
+    );
+    out.extend_from_slice(trailer.as_bytes());
+
+    let len1 = (contents_hex_offset - 1) as u64; // up to '<'
+    let off2 = contents_end_offset as u64; // right after '>'
+    let len2 = (out.len() as u64).saturating_sub(off2);
+    let byte_range = [0u64, len1, off2, len2];
+
+    let br_formatted = format!("{:010} {:010} {:010} {:010}", 0, len1, off2, len2);
+    debug_assert_eq!(br_formatted.len(), br_placeholder.len());
+    out[br_marker_offset..br_marker_offset + br_formatted.len()]
+        .copy_from_slice(br_formatted.as_bytes());
+
+    let mut signed_data = Vec::with_capacity((len1 + len2) as usize);
+    signed_data.extend_from_slice(&out[..len1 as usize]);
+    signed_data.extend_from_slice(&out[off2 as usize..]);
+
+    Ok(PreparedPdfSignature {
+        prepared_bytes: out,
+        byte_range,
+        signed_data_hex: to_hex(&signed_data),
+        reserved_bytes: reserve_bytes,
+    })
+}
+
+/// Inserts DER-encoded CMS/PKCS#7 bytes into a prepared PDF signature placeholder and verifies `/ByteRange`.
+pub fn finalize_signature_bytes(
+    prepared: &[u8],
+    byte_range: [u64; 4],
+    cms_der: &[u8],
+) -> Result<Vec<u8>, FeError> {
+    let [off1, len1, off2, len2] = byte_range;
+    if off1 != 0 || off2 <= len1 || off2 + len2 != prepared.len() as u64 {
+        return Err(FeError::new(
+            FeErrorKind::Parse,
+            "invalid ByteRange for prepared signature",
+        ));
+    }
+    let slot_start = (len1 as usize) + 1; // after '<'
+    let slot_end = (off2 as usize) - 1; // before '>'
+    let slot_hex_len = slot_end.saturating_sub(slot_start);
+    let cms_hex = to_hex(cms_der);
+    if cms_hex.len() > slot_hex_len {
+        return Err(FeError::new(
+            FeErrorKind::Parse,
+            format!(
+                "CMS payload ({} hex chars) exceeds reserved /Contents slot ({slot_hex_len})",
+                cms_hex.len()
+            ),
+        ));
+    }
+    let mut out = prepared.to_vec();
+    out[slot_start..slot_start + cms_hex.len()].copy_from_slice(cms_hex.as_bytes());
+
+    let verified = inspect_signatures_bytes(&out)?;
+    if !verified.all_byte_ranges_intact {
+        return Err(FeError::new(
+            FeErrorKind::Parse,
+            "finalized signature failed ByteRange verification",
+        ));
+    }
+    Ok(out)
+}
+
 /// Inspects digital signatures and `/ByteRange` integrity for a PDF file path.
 pub fn inspect_signatures_path(path: impl AsRef<Path>) -> Result<PdfSignaturesReport, FeError> {
     let bytes = fs::read(path.as_ref()).map_err(|err| {
@@ -279,5 +449,28 @@ mod tests {
         assert!(report.signatures[0].byte_range_valid);
         assert!(!report.signatures[0].byte_range_covers_file_end);
         assert!(report.signatures[0].cms_pkcs7_hex.is_some());
+    }
+
+    #[test]
+    fn prepare_and_finalize_signature_preserves_eof_byterange() {
+        let input = fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../fixtures/corpus/basic/text-search-fixture.pdf"
+        ))
+        .unwrap();
+        let prep =
+            prepare_signature_placeholder_bytes(&input, "Local Signer", Some("Approval"), 256)
+                .unwrap();
+        assert!(prep.prepared_bytes.starts_with(&input));
+        let fake_der = vec![0x30, 0x03, 0x02, 0x01, 0x01];
+        let signed =
+            finalize_signature_bytes(&prep.prepared_bytes, prep.byte_range, &fake_der).unwrap();
+        let report = inspect_signatures_bytes(&signed).unwrap();
+        assert_eq!(report.signature_count, 1);
+        assert!(report.all_byte_ranges_intact);
+        assert_eq!(
+            report.signatures[0].cms_pkcs7_hex.as_deref(),
+            Some("3003020101")
+        );
     }
 }
