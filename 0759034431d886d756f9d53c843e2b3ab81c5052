@@ -1,0 +1,6 @@
+Conductor-Track: track-CC-attachments-forms-standards-macos
+Conductor-Phase: CC2
+Conductor-Task: windows-stack-fix
+Review: conductor-review passed
+Validation: cargo clippy -- -D warnings + cargo test + fe-reader doctor
+CI: pending
