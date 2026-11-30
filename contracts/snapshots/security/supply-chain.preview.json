@@ -1,0 +1,28 @@
+{
+  "surface": "security_supply_chain",
+  "stability": "preview",
+  "phase": "K1",
+  "contract": "cargo_deny_audit_vet",
+  "policy": "advisory_during_bootstrap_release_blocking_for_public_channels",
+  "config_files": [
+    "deny.toml",
+    "supply-chain/config.toml"
+  ],
+  "gates": [
+    "scripts/supply_chain_gate.sh",
+    "scripts/sbom_audit.sh",
+    "scripts/supply_chain_contract_check.py"
+  ],
+  "workflow": ".github/workflows/02-security-supply-chain.yml",
+  "required_tools": [
+    "cargo-deny",
+    "cargo-audit",
+    "cargo-vet"
+  ],
+  "notes": [
+    "Missing local audit tools are advisory during bootstrap.",
+    "Release channel SBOM generation fails closed for public release channels.",
+    "Unknown registries and git sources are denied by cargo-deny policy.",
+    "Cargo-vet imports external audit evidence without vendoring trust decisions into core."
+  ]
+}
