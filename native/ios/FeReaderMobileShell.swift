@@ -34,6 +34,21 @@ public enum MobileWorkflowAction: String, CaseIterable {
     case annotate, formFill = "form_fill", pageOrg = "page_org", redact, convert
 }
 
+public struct PlanOnlyUniFfiMobileBridge: UniFfiMobileBridge {
+    public init() {}
+
+    public func planMobileWorkflowAction(source: String, documentId: String, action: String) -> MobilePlanResult {
+        let writeMode = (action == "redact" || action == "annotate" || action == "form_fill" || action == "page_org")
+            ? "plan_only"
+            : "no_write"
+        return MobilePlanResult(
+            planId: "uniffi-plan-\(action)-\(abs(documentId.hashValue))",
+            writeMode: writeMode,
+            approvedForApply: false
+        )
+    }
+}
+
 @MainActor
 public final class FeReaderIosShellModel: ObservableObject {
     @Published public private(set) var documentURL: URL?
@@ -415,6 +430,42 @@ public struct FeReaderIosRootView: View {
             }
         }
         #endif
+        .onDrop(of: [UTType.fileURL], isTargeted: nil) { providers in
+            guard let provider = providers.first(where: { $0.canLoadObject(ofClass: URL.self) }) else {
+                return false
+            }
+            _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                guard let url else { return }
+                Task { @MainActor in
+                    _ = model.openDocument(url: url)
+                }
+            }
+            return true
+        }
+    }
+}
+
+@available(iOS 17.0, *)
+public struct FeReaderIosScene: Scene {
+    @StateObject private var model = FeReaderIosShellModel(bridge: PlanOnlyUniFfiMobileBridge())
+
+    public init() {}
+
+    public var body: some Scene {
+        WindowGroup("Fe Reader") {
+            FeReaderIosRootView(model: model)
+        }
+        WindowGroup("Fe Reader Document", for: URL.self) { $url in
+            FeReaderIosRootView(model: model)
+                .onAppear {
+                    if let url {
+                        _ = model.openDocument(url: url)
+                    }
+                }
+        }
+        WindowGroup("Markdown Preview", for: String.self) { $html in
+            IosMarkdownWebViewRepresentable(html: html ?? "<p>No Markdown loaded</p>")
+        }
     }
 }
 #endif

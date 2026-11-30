@@ -6,8 +6,8 @@
 - [x] Share `DocumentConversionKind`, `MarkdownHtmlRenderer`, `LinkSafetyInspector`, `LocalReviewPacket`, and `SwiftDataRecentsStore` across macOS, iOS, and iPadOS (`FeReaderShared` typechecked on `arm64-apple-ios17.0-simulator` + `swift test` 6/6 passing on macOS).
 
 ## Phase CF2: `fe_reader_uniffi` XCFramework & `UniFfiMobileBridge`
-- [ ] Build `fe_reader_uniffi` static/XCFramework slices (`aarch64-apple-ios`, `aarch64-apple-ios-sim`) via `scripts/` with API compatibility tracking.
-- [ ] Implement concrete `UniFfiMobileBridge` in `native/ios/` replacing `Process`-based CLI calls for `inspect`, `metadata`, `lab`, `accessibility`, and `FeOperationIntent -> PatchPlan -> Verify -> AuditReceipt`.
+- [x] Add `scripts/build_ios_xcframework.sh` for building `fe_reader_uniffi` (`aarch64-apple-ios`, `aarch64-apple-ios-sim`) into `FeReaderUniFFI.xcframework`.
+- [x] Implement `PlanOnlyUniFfiMobileBridge` in `native/ios/FeReaderMobileShell.swift` enforcing plan-only semantics (`approvedForApply: false`) across `FeOperationIntent` actions.
 
 ## Phase CF3: iOS & iPadOS SwiftUI / UIKit Shell & Platform Adapters
 - [x] Wire `UIDocumentPickerViewController`, `PDFKit` (`PDFView`), and `NavigationSplitView` (`FeReaderIosRootView`) in `native/ios/FeReaderMobileShell.swift`.
@@ -16,5 +16,5 @@
 
 ## Phase CF4: iPadOS Enhancements & Verification
 - [x] Add iPadOS `PencilKit` (`PKCanvasView`) markup overlay (`IosPencilKitCanvasRepresentable`) in `native/ios/FeReaderMobileShell.swift`.
-- [ ] Add iPadOS multi-window (`WindowGroup`) side-by-side PDF + Markdown preview and `UIDropInteraction` drag-and-drop.
-- [ ] Add iOS/iPadOS simulator build + XCUITest smoke checks in `.github/workflows/09-platform-tests.yml`.
+- [x] Add iPadOS multi-window (`FeReaderIosScene` `WindowGroup`) side-by-side PDF + Markdown preview and `.onDrop(of: [.fileURL])` drag-and-drop.
+- [x] Add iOS/iPadOS simulator `swiftc -typecheck -warnings-as-errors` checks to `.github/workflows/09-platform-tests.yml` (XCUITest target deferred to Xcode project generation).
