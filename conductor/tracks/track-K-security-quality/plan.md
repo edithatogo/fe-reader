@@ -47,3 +47,7 @@ Track K completed after K1-K5 phase gates passed on 2026-06-12.
 The subsequent [runtime fuzzing follow-up](runtime-fuzz-followup-20261120.md)
 records additional work and open admission gates separately from that historical
 contract-skeleton completion.
+
+The [Qodana maintenance review](qodana-20261130.md) registers the bounded K6/K6.1
+follow-up. Its scan and configuration evidence do not close the separate fuzz,
+native, hosted or Git-note publication gates or alter K1–K5's historical status.
