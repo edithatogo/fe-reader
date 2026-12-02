@@ -1,11 +1,67 @@
 #!/usr/bin/env python3
 from __future__ import annotations
+import hashlib
+import json
+import re
 import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 failures: list[str] = []
+
+
+def reviewed_conflict_observer(workflow: Path, body: str) -> bool:
+    """Allow only ADR-0013's reviewed caller and retained immutable source."""
+    if workflow.name != 'merge-conflict-reconcile.yml':
+        return False
+    caller_sha256 = 'dd7a3c925314a5f9ad4f33601e1b7963678e1dd56d84819a61847c69418ae530'
+    if hashlib.sha256(body.encode('utf-8')).hexdigest() != caller_sha256:
+        return False
+    adr = ROOT / 'docs/adr/0013-source-pinned-conflict-observer.json'
+    try:
+        if adr.is_symlink() or not adr.is_file():
+            return False
+        with adr.open('rb') as stream:
+            raw = stream.read(16385)
+        if len(raw) > 16384:
+            return False
+        decision = json.loads(raw)
+        if not isinstance(decision, dict):
+            return False
+        if decision.get('adr_id') != '0013-source-pinned-conflict-observer' or decision.get('status') != 'accepted':
+            return False
+        if decision.get('caller') != {
+            'path': '.github/workflows/merge-conflict-reconcile.yml',
+            'sha256': caller_sha256,
+        }:
+            return False
+        source = decision.get('shared_workflow')
+        if not isinstance(source, dict):
+            return False
+        content = source.get('content')
+        if not isinstance(content, str):
+            return False
+        identity = {key: value for key, value in source.items() if key != 'content'}
+        if identity != {
+            'repository': 'edithatogo/repository-standards',
+            'revision': '815472862ddc38564816363f1d7d98a9a83306dd',
+            'path': '.github/workflows/reusable-merge-conflict-reconcile.yml',
+            'git_blob': '8f05c4e0f48445c1c45da0027a9f3541a2dd49f2',
+            'sha256': '6d88a693cd681cbe03b426679deb68c1b780948c87e8467931eca636a46c90a4',
+            'timeout_minutes': 12,
+        }:
+            return False
+        encoded = content.encode('utf-8')
+        if hashlib.sha256(encoded).hexdigest() != identity['sha256']:
+            return False
+        blob = b'blob ' + str(len(encoded)).encode('ascii') + b'\0' + encoded
+        if hashlib.sha1(blob).hexdigest() != identity['git_blob']:
+            return False
+        # Parse the bound only after checking the exact reviewed source bytes.
+        return re.findall(r'^    timeout-minutes: (\d+)$', content, re.M) == ['12']
+    except (OSError, UnicodeError, ValueError):
+        return False
 
 required = [
     'contracts/contract-manifest.yaml',
@@ -87,7 +143,10 @@ if workflows.exists():
         body = wf.read_text(encoding='utf-8')
         if 'permissions:' not in body:
             failures.append(f'{wf.relative_to(ROOT)} missing explicit permissions')
-        if 'pull_request_target' in body:
+        if wf.name == 'merge-conflict-reconcile.yml':
+            if not reviewed_conflict_observer(wf, body):
+                failures.append(f'{wf.relative_to(ROOT)} does not match ADR-0013 reviewed caller/source')
+        elif 'pull_request_target' in body:
             failures.append(f'{wf.relative_to(ROOT)} uses pull_request_target, forbidden without ADR')
         if 'runs-on:' in body and 'timeout-minutes:' not in body:
             failures.append(f'{wf.relative_to(ROOT)} missing job timeout-minutes')
