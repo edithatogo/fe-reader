@@ -138,11 +138,11 @@ for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
     if "uses: " in text:
         for line in text.splitlines():
             stripped = line.strip()
-            if (
-                (stripped.startswith("- uses:") or stripped.startswith("uses:"))
-                and "ALLOW_VERSION_TAGS_DURING_BOOTSTRAP" not in stripped
-            ):
-                failures.append(f"{rel} action use missing bootstrap/pinning marker: {stripped}")
+            if not (stripped.startswith("- uses:") or stripped.startswith("uses:")):
+                continue
+            uses_ref = stripped.removeprefix("- uses:").removeprefix("uses:").split("#", 1)[0].strip()
+            if not re.search(r"@[0-9a-f]{40}$", uses_ref) and "ALLOW_VERSION_TAGS_DURING_BOOTSTRAP" not in stripped:
+                failures.append(f"{rel} action use must be SHA pinned or carry bootstrap marker: {uses_ref}")
 
     if path.name == "08-docs-site.yml":
         if not isinstance(doc, dict) or "jobs" not in doc:

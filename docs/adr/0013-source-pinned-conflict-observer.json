@@ -1,0 +1,29 @@
+{
+  "adr_id": "0013-source-pinned-conflict-observer",
+  "title": "Permit the exact reviewed source-only merge-conflict observer",
+  "status": "accepted",
+  "decision": "Allow pull_request_target only for the LF-normalized caller bytes below and the retained immutable shared workflow. The observer reads caller-repository PR metadata and may prepare bounded disposable public-object proposals; it does not execute caller/PR code, inherit secrets, push source branches, merge, run a model, or confer write authority. All other pull_request_target workflows remain forbidden. The workflow job time limit is enforced in the shared source, because GitHub reusable-workflow caller jobs cannot declare timeout-minutes.",
+  "consequences": [
+    "The shared workflow is pinned to a full commit. Its checked-out central source must equal standards_revision; persist-credentials is false and the caller supplies only contents:read and pull-requests:read.",
+    "The only accepted caller is .github/workflows/merge-conflict-reconcile.yml. A changed pin, permissions, inherited secrets, local execution, additional job or loop guard requires a new source review and an explicit policy/ADR update; it cannot silently inherit this exception.",
+    "The retained shared-source bytes have exactly one reconcile job with timeout-minutes:12. Their SHA256 and Git blob must match the independently observed immutable source before that bound is used.",
+    "Default-branch push, relevant PR events, other-workflow requested/completed events, manual dispatch and the daily schedule refresh observation. Self-workflow events are excluded. GitHub concurrency preserves at most one running and one pending run; this is not a promise that every intermediate event executes.",
+    "This is repository engineering observer adoption, not a new PDF capability, model admission, workflow write permission or promotion of advisory checks to required gates. Existing branch checks and Conductor notes/publication requirements remain in force.",
+    "Rollback removes the new caller and this ADR together with the named-caller exception; ordinary trigger refusal remains. A future shared-source pin must be re-reviewed and requalified."
+  ],
+  "caller": {
+    "path": ".github/workflows/merge-conflict-reconcile.yml",
+    "sha256": "dd7a3c925314a5f9ad4f33601e1b7963678e1dd56d84819a61847c69418ae530"
+  },
+  "shared_workflow": {
+    "repository": "edithatogo/repository-standards",
+    "revision": "815472862ddc38564816363f1d7d98a9a83306dd",
+    "path": ".github/workflows/reusable-merge-conflict-reconcile.yml",
+    "git_blob": "8f05c4e0f48445c1c45da0027a9f3541a2dd49f2",
+    "sha256": "6d88a693cd681cbe03b426679deb68c1b780948c87e8467931eca636a46c90a4",
+    "timeout_minutes": 12,
+    "content": "name: Reusable merge conflict reconciliation\n\non:\n  workflow_call:\n    inputs:\n      standards_revision:\n        description: Full reviewed repository-standards revision; match the caller's uses pin\n        required: true\n        type: string\n\npermissions:\n  contents: read\n  pull-requests: read\n\njobs:\n  reconcile:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 12\n    steps:\n      - name: Require immutable central source\n        env:\n          STANDARDS_REVISION: ${{ inputs.standards_revision }}\n        run: |\n          python3 -I -S -c 'import os,re; assert re.fullmatch(r\"[0-9a-f]{40}\", os.environ[\"STANDARDS_REVISION\"])'\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          repository: edithatogo/repository-standards\n          ref: ${{ inputs.standards_revision }}\n          persist-credentials: false\n          path: standards\n      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0\n        with:\n          python-version: '3.15.2'\n      - name: Reconcile current repository metadata and bounded proposals\n        env:\n          GH_TOKEN: ${{ github.token }}\n          TARGET_REPOSITORY: ${{ github.repository }}\n          EVENT_PR: ${{ github.event.pull_request.number || '' }}\n        run: |\n          set -euo pipefail\n          umask 077\n          python standards/scripts/merge_conflict_github.py \\\n            --repository \"$TARGET_REPOSITORY\" \\\n            --prepare-limit 2 \\\n            --run-number \"$GITHUB_RUN_NUMBER\" \\\n            --wakeup \"$GITHUB_EVENT_NAME\" \\\n            --focus-pr \"$EVENT_PR\" \\\n            --output \"$RUNNER_TEMP/conflict-reconciliation\"\n      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2\n        if: always()\n        with:\n          name: conflict-reconciliation-${{ github.run_id }}-${{ github.run_attempt }}\n          path: ${{ runner.temp }}/conflict-reconciliation/\n          if-no-files-found: error\n          retention-days: 14\n"
+  },
+  "source_url": "https://github.com/edithatogo/repository-standards/blob/815472862ddc38564816363f1d7d98a9a83306dd/.github/workflows/reusable-merge-conflict-reconcile.yml",
+  "review_scope": "Track AM maintenance task AM-MC01; source-only observer adoption; final hosted and remote-note receipts remain distinct from local qualification."
+}
