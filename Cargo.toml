@@ -62,7 +62,7 @@ uniffi = "0.33.0"
 rmcp = "3.0.0"
 
 # Rendering/performance frontier lanes
-wgpu = "30.0.0"
+wgpu = "31.0.0"
 vello = "0.12.0"
 skia-safe = "0.158.0"
 
