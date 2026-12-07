@@ -64,7 +64,7 @@ jobs:
       - run: python3 scripts/pdf_parity_registry_check.py
       - run: bash scripts/release_readiness_check.sh
       - run: python3 scripts/launch_qa_check.py
-      - uses: actions/upload-artifact@v7 # ALLOW_VERSION_TAGS_DURING_BOOTSTRAP
+      - uses: actions/upload-artifact@v7.0.2 # ALLOW_VERSION_TAGS_DURING_BOOTSTRAP
         with:
           name: release-evidence
           path: target/release-evidence/**
