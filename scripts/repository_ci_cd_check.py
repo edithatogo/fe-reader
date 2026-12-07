@@ -163,11 +163,11 @@ for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
             build_step_uses = {step.get("uses") for step in build.get("steps", []) if isinstance(step, dict)}
             deploy_step_uses = {step.get("uses") for step in deploy.get("steps", []) if isinstance(step, dict)}
             for action in [
-                "actions/checkout@v7 # ALLOW_VERSION_TAGS_DURING_BOOTSTRAP",
-                "actions/setup-node@v7 # ALLOW_VERSION_TAGS_DURING_BOOTSTRAP",
-                "actions/configure-pages@v6 # ALLOW_VERSION_TAGS_DURING_BOOTSTRAP",
-                "actions/upload-pages-artifact@v5 # ALLOW_VERSION_TAGS_DURING_BOOTSTRAP",
-                "actions/deploy-pages@v5 # ALLOW_VERSION_TAGS_DURING_BOOTSTRAP",
+                "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 ALLOW_VERSION_TAGS_DURING_BOOTSTRAP",
+                "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7 ALLOW_VERSION_TAGS_DURING_BOOTSTRAP",
+                "actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6 ALLOW_VERSION_TAGS_DURING_BOOTSTRAP",
+                "actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5 ALLOW_VERSION_TAGS_DURING_BOOTSTRAP",
+                "actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5 ALLOW_VERSION_TAGS_DURING_BOOTSTRAP",
             ]:
                 if action not in text:
                     failures.append(f"{rel} missing docs site deployment token: {action}")

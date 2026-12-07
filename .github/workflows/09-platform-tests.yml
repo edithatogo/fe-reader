@@ -18,15 +18,25 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7 # ALLOW_VERSION_TAGS_DURING_BOOTSTRAP
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0 ALLOW_VERSION_TAGS_DURING_BOOTSTRAP
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 ALLOW_VERSION_TAGS_DURING_BOOTSTRAP
       - run: bash scripts/linux_container_smoke.sh
 
   macos:
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7 # ALLOW_VERSION_TAGS_DURING_BOOTSTRAP
-      - uses: dtolnay/rust-toolchain@stable # ALLOW_VERSION_TAGS_DURING_BOOTSTRAP
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0 ALLOW_VERSION_TAGS_DURING_BOOTSTRAP
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 ALLOW_VERSION_TAGS_DURING_BOOTSTRAP
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable ALLOW_VERSION_TAGS_DURING_BOOTSTRAP
         with:
           targets: x86_64-apple-darwin
       - run: cargo test --workspace --all-targets
@@ -40,8 +50,13 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7 # ALLOW_VERSION_TAGS_DURING_BOOTSTRAP
-      - uses: dtolnay/rust-toolchain@stable # ALLOW_VERSION_TAGS_DURING_BOOTSTRAP
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0 ALLOW_VERSION_TAGS_DURING_BOOTSTRAP
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 ALLOW_VERSION_TAGS_DURING_BOOTSTRAP
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable ALLOW_VERSION_TAGS_DURING_BOOTSTRAP
       - run: cargo test -p fe_reader_core -p fe_reader_pdf_model -p fe_reader_security -p fe_reader_cli
       - run: cargo run -p fe_reader_cli -- doctor
 
@@ -49,16 +64,21 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7 # ALLOW_VERSION_TAGS_DURING_BOOTSTRAP
-      - uses: actions/setup-python@v7 # ALLOW_VERSION_TAGS_DURING_BOOTSTRAP
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0 ALLOW_VERSION_TAGS_DURING_BOOTSTRAP
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 ALLOW_VERSION_TAGS_DURING_BOOTSTRAP
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0 ALLOW_VERSION_TAGS_DURING_BOOTSTRAP
         with:
           python-version: "3.x"
       - run: python3 -m pip install -r requirements-ci.txt
       - run: python3 scripts/mobile_public_launch_check.py
-      - uses: dtolnay/rust-toolchain@stable # ALLOW_VERSION_TAGS_DURING_BOOTSTRAP
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable ALLOW_VERSION_TAGS_DURING_BOOTSTRAP
         with:
           targets: x86_64-linux-android
-      - uses: reactivecircus/android-emulator-runner@v2 # ALLOW_VERSION_TAGS_DURING_BOOTSTRAP
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0 ALLOW_VERSION_TAGS_DURING_BOOTSTRAP
         with:
           api-level: 34
           target: default
@@ -72,13 +92,18 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7 # ALLOW_VERSION_TAGS_DURING_BOOTSTRAP
-      - uses: actions/setup-python@v7 # ALLOW_VERSION_TAGS_DURING_BOOTSTRAP
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0 ALLOW_VERSION_TAGS_DURING_BOOTSTRAP
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 ALLOW_VERSION_TAGS_DURING_BOOTSTRAP
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0 ALLOW_VERSION_TAGS_DURING_BOOTSTRAP
         with:
           python-version: "3.x"
       - run: python3 -m pip install -r requirements-ci.txt
       - run: python3 scripts/mobile_public_launch_check.py
-      - uses: dtolnay/rust-toolchain@stable # ALLOW_VERSION_TAGS_DURING_BOOTSTRAP
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable ALLOW_VERSION_TAGS_DURING_BOOTSTRAP
         with:
           targets: aarch64-apple-ios-sim
       - run: python3 scripts/mobile_smoke_bindings_check.py
