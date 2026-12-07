@@ -46,7 +46,7 @@ jobs:
       FUZZ_SECONDS: ${{ github.event_name == 'schedule' && '600' || '30' }}
     steps:
       - name: Harden the runner (Audit all outbound calls)
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0 ALLOW_VERSION_TAGS_DURING_BOOTSTRAP
         with:
           egress-policy: audit
 

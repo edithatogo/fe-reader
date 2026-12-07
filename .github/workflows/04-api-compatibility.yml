@@ -18,12 +18,12 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Harden the runner (Audit all outbound calls)
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0 ALLOW_VERSION_TAGS_DURING_BOOTSTRAP
         with:
           egress-policy: audit
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 ALLOW_VERSION_TAGS_DURING_BOOTSTRAP
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable ALLOW_VERSION_TAGS_DURING_BOOTSTRAP
       - run: bash scripts/api_compat_check.sh
       - run: bash scripts/public_api_snapshot_check.sh
       - run: bash scripts/c_abi_snapshot_check.sh
