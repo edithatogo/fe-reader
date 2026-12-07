@@ -1,0 +1,13 @@
+{
+  "adr_id": "0011-shared-engine-and-ui-shell-strategy",
+  "title": "Shared Rust PDF engine across all five OSes with one shared UI shell and thin native hooks",
+  "status": "accepted",
+  "decision": "Use one shared deterministic Rust PDF engine (fe_reader_core + lopdf + hayro pure-Rust renderer, with optional pdfium-render adapter and krilla for rewrites) across macOS, Windows, Linux, Android, and iOS instead of per-OS native PDF engines. Use one shared cross-platform UI shell—Tauri v2 + Svelte + EmbedPDF (@embedpdf/pdfium / @embedpdf/viewer-svelte) as primary for WCAG 2.2 accessibility and Web/PWA parity—paired with thin native Swift/Kotlin/C# hooks for OS integrations via fe_reader_uniffi and fe_reader_c_abi. Keep Flutter + pdfrx + flutter_rust_bridge documented as the alternative if mobile native touch UX and large-PDF memory headroom later outweigh Web/PWA parity, and keep GPUI + gpui-pdf desktop-only/optional.",
+  "consequences": [
+    "Every OS produces identical document hashes, text extraction offsets, redaction coordinates, and audit receipts.",
+    "Workflow, review, metadata-diff, and redaction screens are implemented once across macOS, Windows, Linux, Android, and iOS.",
+    "Heavy PDF parsing, search, and verified mutations stay in the Rust backend to avoid mobile WebView/WASM memory limits.",
+    "OS-specific affordances (QuickLook, Explorer preview, D-Bus, Android Intents, iOS App Intents/Files) stay in narrow native wrappers over fe_reader_uniffi and fe_reader_c_abi.",
+    "Empty placeholder crates and speculative dependencies are not added to Cargo.toml until an implementation requires them."
+  ]
+}

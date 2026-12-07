@@ -10,6 +10,5 @@ crate-type = ["cdylib", "rlib"]
 doctest = false
 
 [dependencies]
-anyhow.workspace = true
 uniffi.workspace = true
 fe_reader_core = { path = "../fe_reader_core" }

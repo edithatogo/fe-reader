@@ -10,9 +10,9 @@ This track may proceed when its wave dependencies in `conductor/waves.yaml` are 
 - Add unit/smoke test.
 - Add CLI or adapter path where applicable.
 - Run `scripts/conductor_phase_gate.sh --phase D1 --auto-fix`.
-### Phase D2 — Svelte viewer
+### Phase D2 — Svelte viewer with EmbedPDF
 
-- Implement contract skeleton.
+- Wire `@embedpdf/viewer-svelte` (rather than hand-building a custom canvas tile viewer) and connect document/search/plan calls to the Rust core.
 - Add unit/smoke test.
 - Add CLI or adapter path where applicable.
 - Run `scripts/conductor_phase_gate.sh --phase D2 --auto-fix`.
@@ -22,9 +22,9 @@ This track may proceed when its wave dependencies in `conductor/waves.yaml` are 
 - Add unit/smoke test.
 - Add CLI or adapter path where applicable.
 - Run `scripts/conductor_phase_gate.sh --phase D3 --auto-fix`.
-### Phase D4 — mobile native wrappers
+### Phase D4 — thin mobile native wrappers
 
-- Implement contract skeleton.
+- Implement thin Swift/Kotlin native OS hooks (Android Intents, iOS App Intents/Files, share/preview) over `fe_reader_uniffi` without duplicating PDF engine or workflow UI.
 - Add unit/smoke test.
 - Add CLI or adapter path where applicable.
 - Run `scripts/conductor_phase_gate.sh --phase D4 --auto-fix`.

@@ -7,8 +7,8 @@
 #![warn(missing_docs)]
 
 use fe_reader_core::{
-    DocumentId, OperationIntent, OperationKind, OperationSource, PatchOperation, PatchPlan,
-    RiskLevel, WriteMode,
+    DocumentFingerprint, DocumentId, OperationIntent, OperationKind, OperationSource,
+    PatchOperation, PatchPlan, RiskLevel, WriteMode,
 };
 
 uniffi::setup_scaffolding!();
@@ -77,6 +77,8 @@ pub struct FeOperationIntent {
     pub document_id: String,
     /// Optional document hash captured before planning.
     pub document_sha256: Option<String>,
+    /// Optional document byte length captured before planning.
+    pub document_byte_len: Option<u64>,
     /// Human-readable operation label.
     pub label: String,
     /// Risk classification.
@@ -185,11 +187,18 @@ impl FeRiskLevel {
 
 impl FeOperationIntent {
     fn to_core(&self) -> OperationIntent {
+        let document_fingerprint = match (&self.document_sha256, self.document_byte_len) {
+            (Some(sha256_hex), Some(byte_len)) => Some(DocumentFingerprint {
+                sha256_hex: sha256_hex.clone(),
+                byte_len,
+            }),
+            _ => None,
+        };
         OperationIntent {
             intent_id: fe_reader_core::OperationId(self.intent_id.clone()),
             source: self.source.to_core(),
             document_id: DocumentId(self.document_id.clone()),
-            document_fingerprint: None,
+            document_fingerprint,
             kind: OperationKind::Inspect,
             label: self.label.clone(),
             risk_level: self.risk_level.to_core(),
@@ -200,13 +209,16 @@ impl FeOperationIntent {
 
 impl From<OperationIntent> for FeOperationIntent {
     fn from(intent: OperationIntent) -> Self {
+        let (document_sha256, document_byte_len) = match intent.document_fingerprint {
+            Some(fingerprint) => (Some(fingerprint.sha256_hex), Some(fingerprint.byte_len)),
+            None => (None, None),
+        };
         Self {
             intent_id: intent.intent_id.0,
             source: FeOperationSource::from_core(&intent.source),
             document_id: intent.document_id.0,
-            document_sha256: intent
-                .document_fingerprint
-                .map(|fingerprint| fingerprint.sha256_hex),
+            document_sha256,
+            document_byte_len,
             label: intent.label,
             risk_level: FeRiskLevel::from_core(intent.risk_level),
             requires_review: intent.requires_review,
@@ -439,5 +451,30 @@ mod tests {
         assert_eq!(plan.risk_level, FeRiskLevel::ReadOnly);
         assert!(!plan.approved_for_apply);
         assert_eq!(plan.operation_count, 1);
+    }
+
+    #[test]
+    fn operation_intent_roundtrip_preserves_document_fingerprint() {
+        let mut intent = create_read_only_intent(
+            FeOperationSource::Cli,
+            "doc-hash".to_owned(),
+            "inspect".to_owned(),
+        );
+        intent.document_sha256 = Some("deadbeef".to_owned());
+        assert!(intent.to_core().document_fingerprint.is_none());
+
+        intent.document_byte_len = Some(42);
+        let core_intent = intent.to_core();
+        assert_eq!(
+            core_intent.document_fingerprint,
+            Some(DocumentFingerprint {
+                sha256_hex: "deadbeef".to_owned(),
+                byte_len: 42,
+            })
+        );
+
+        let back = FeOperationIntent::from(core_intent);
+        assert_eq!(back.document_sha256.as_deref(), Some("deadbeef"));
+        assert_eq!(back.document_byte_len, Some(42));
     }
 }

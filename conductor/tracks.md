@@ -286,3 +286,48 @@ Native UX refinement rules:
 *Link: [./archive/serde_yaml_qualification_20261118/](./archive/serde_yaml_qualification_20261118/)*
 
 Evaluate an xtask-only maintained YAML parser replacement with typed `BudgetFile` differential fixtures; retain existing Serde contracts and unrelated format parsers. Planning only; no dependency change or runtime acceptance.
+
+---
+
+- [x] **Track: macOS Native Platform Capabilities**
+*Link: [./archive/track-BZ-macos-native-platform-capabilities/](./archive/track-BZ-macos-native-platform-capabilities/)*
+
+---
+
+- [x] **Track: macOS Multi-Target Bundle & Extensions**
+*Link: [./archive/track-CA-macos-multitarget-bundle-extensions/](./archive/track-CA-macos-multitarget-bundle-extensions/)*
+
+---
+
+- [x] **Track: PDF Optimisation & Linearisation (Track AC)**
+*Link: [./archive/track-AC-optimization-linearization/](./archive/track-AC-optimization-linearization/)*
+
+---
+
+- [x] **Track: Signed Documents Inspection & macOS Verification**
+*Link: [./archive/track-CB-signed-documents-macos/](./archive/track-CB-signed-documents-macos/)*
+
+---
+
+- [x] **Track: Attachments Extraction, AcroForm UI & Standards Preflight**
+*Link: [./archive/track-CC-attachments-forms-standards-macos/](./archive/track-CC-attachments-forms-standards-macos/)*
+
+---
+
+- [x] **Track: macOS Official Apple APIs & Searchable PDFs**
+*Link: [./archive/track-CD-apple-official-apis-macos/](./archive/track-CD-apple-official-apis-macos/)*
+
+---
+
+- [x] **Track: Frontier Apple Kits & Markdown Source Preview**
+*Link: [./archive/track-CE-frontier-apple-kits-macos/](./archive/track-CE-frontier-apple-kits-macos/)*
+
+---
+
+- [x] **Track: iOS & iPadOS Native App & Shared Apple Platform Parity**
+*Link: [./archive/track-CF-ios-ipados-native-parity/](./archive/track-CF-ios-ipados-native-parity/)*
+
+---
+
+- [ ] **Track: Apple Platform Framework, API & ABI Parity Remediation**
+*Link: [./tracks/track-CG-apple-platform-abi-parity-remediation/](./tracks/track-CG-apple-platform-abi-parity-remediation/)*

@@ -118,9 +118,9 @@ def require_snapshot() -> None:
             fail(f"mobile snapshot missing mutation guard {guard}")
 
     platforms = snapshot.get("platforms", {})
-    if platforms.get("android", {}).get("contract") != str(ANDROID.relative_to(ROOT)):
+    if platforms.get("android", {}).get("contract") != ANDROID.relative_to(ROOT).as_posix():
         fail("mobile snapshot points at the wrong Android contract path")
-    if platforms.get("ios", {}).get("contract") != str(IOS.relative_to(ROOT)):
+    if platforms.get("ios", {}).get("contract") != IOS.relative_to(ROOT).as_posix():
         fail("mobile snapshot points at the wrong iOS contract path")
 
 

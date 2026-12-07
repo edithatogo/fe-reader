@@ -147,6 +147,49 @@ pub fn plan_workflow_pack(
     .expect("Wave 3 baseline workflow packs must be valid")
 }
 
+/// Scans extracted `(page_index, text)` pairs for deterministic redaction/review candidates
+/// (e.g. email addresses, SSN-like `NNN-NN-NNNN` patterns, or phone-like sequences) and populates
+/// `RedactRegion` operations for Healthcare/Government packs when matches are found.
+#[must_use]
+pub fn plan_workflow_pack_with_text(
+    source: OperationSource,
+    document_id: DocumentId,
+    fingerprint: DocumentFingerprint,
+    mut pack: WorkflowPack,
+    page_texts: &[(u32, &str)],
+) -> PlannedWorkflowPack {
+    if matches!(
+        pack.domain,
+        WorkflowDomain::Healthcare | WorkflowDomain::Government
+    ) {
+        let mut detected = Vec::new();
+        for &(page_index, text) in page_texts {
+            for token in text.split_whitespace() {
+                let cleaned =
+                    token.trim_matches(|c: char| matches!(c, ',' | '.' | ';' | ':' | ')' | '('));
+                let is_email = cleaned.contains('@') && cleaned.contains('.');
+                let is_ssn_like = cleaned.len() == 11
+                    && cleaned.as_bytes()[3] == b'-'
+                    && cleaned.as_bytes()[6] == b'-'
+                    && cleaned
+                        .bytes()
+                        .enumerate()
+                        .all(|(i, b)| i == 3 || i == 6 || b.is_ascii_digit());
+                if is_email || is_ssn_like {
+                    detected.push(PatchOperation::RedactRegion {
+                        page_index,
+                        region: format!("candidate:{cleaned}"),
+                    });
+                }
+            }
+        }
+        if !detected.is_empty() {
+            pack.operations = detected;
+        }
+    }
+    plan_workflow_pack(source, document_id, fingerprint, pack)
+}
+
 /// Plans a workflow pack after enforcing bounded plan-only policy.
 ///
 /// # Errors

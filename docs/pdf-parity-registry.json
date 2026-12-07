@@ -408,10 +408,12 @@
       "id": "annotations",
       "family": "annotations-comments",
       "public_claim": "Plan annotation operations through core contracts without bypassing policy.",
-      "support_level": "plan_only",
+      "support_level": "preview",
       "evidence": [
         "scripts/annotation_contract_smoke.py",
-        "crates/fe_reader_core/src/lib.rs"
+        "crates/fe_reader_core/src/lib.rs",
+        "crates/fe_reader_pdf_model/src/mutations.rs",
+        "native/macos/FeReaderNativeApp.swift"
       ],
       "oracle_requirements": [],
       "fixtures": [],
@@ -440,10 +442,13 @@
       "id": "forms-acroform",
       "family": "forms-active-content",
       "public_claim": "Plan AcroForm fill and flatten operations with policy-visible write modes.",
-      "support_level": "plan_only",
+      "support_level": "preview",
       "evidence": [
         "scripts/forms_contract_smoke.sh",
-        "docs/forms-js-xfa-strategy.md"
+        "docs/forms-js-xfa-strategy.md",
+        "crates/fe_reader_pdf_model/src/mutations.rs",
+        "crates/fe_reader_pdf_model/src/diagnostics.rs",
+        "native/macos/FeReaderNativeApp.swift"
       ],
       "oracle_requirements": [],
       "fixtures": [],
@@ -473,10 +478,12 @@
       "id": "signed-documents",
       "family": "signatures-encryption-permissions",
       "public_claim": "Signed-document compatibility is tracked as a documented limitation.",
-      "support_level": "documented_limitation",
+      "support_level": "preview",
       "evidence": [
         "docs/pdf-repair-recovery.md",
-        "docs/reproducible-builds-provenance.md"
+        "docs/reproducible-builds-provenance.md",
+        "crates/fe_reader_pdf_model/src/signatures.rs",
+        "native/macos/FeReaderNativeApp.swift"
       ],
       "oracle_requirements": [
         "qpdf",
@@ -511,10 +518,12 @@
       "id": "portfolio-attachments",
       "family": "attachments-portfolios-layers-multimedia",
       "public_claim": "Portfolio and attachment workflows remain documented limitations.",
-      "support_level": "documented_limitation",
+      "support_level": "preview",
       "evidence": [
         "docs/compatibility-corpus-governance.md",
-        "docs/killer-features.md"
+        "docs/killer-features.md",
+        "crates/fe_reader_pdf_model/src/diagnostics.rs",
+        "native/macos/FeReaderNativeApp.swift"
       ],
       "oracle_requirements": [],
       "fixtures": [],
@@ -567,7 +576,9 @@
       "evidence": [
         "docs/color-prepress-fonts-advanced.md",
         "docs/compatibility-corpus-governance.md",
-        "scripts/prepress_smoke.sh"
+        "scripts/prepress_smoke.sh",
+        "crates/fe_reader_prepress/src/lib.rs",
+        "native/macos/FeReaderNativeApp.swift"
       ],
       "oracle_requirements": [
         "veraPDF",
@@ -608,10 +619,12 @@
       "id": "page-organization",
       "family": "page-organization",
       "public_claim": "Page operations are planned through the mutation pipeline without auto-approval.",
-      "support_level": "plan_only",
+      "support_level": "preview",
       "evidence": [
         "scripts/page_ops_contract_check.py",
-        "crates/fe_reader_core/src/lib.rs"
+        "crates/fe_reader_core/src/lib.rs",
+        "crates/fe_reader_pdf_model/src/mutations.rs",
+        "native/macos/FeReaderNativeApp.swift"
       ],
       "oracle_requirements": [],
       "fixtures": [],
@@ -624,10 +637,12 @@
       "id": "optimization-linearization",
       "family": "optimization-linearization",
       "public_claim": "Optimization, compression and linearization stay oracle-backed and review-gated.",
-      "support_level": "oracle_only",
+      "support_level": "preview",
       "evidence": [
         "docs/pdf-optimization-linearization-compression.md",
-        "scripts/optimization_oracle_smoke.sh"
+        "scripts/optimization_oracle_smoke.sh",
+        "crates/fe_reader_pdf_model/src/optimize.rs",
+        "native/macos/FeReaderNativeApp.swift"
       ],
       "oracle_requirements": [
         "qpdf",
@@ -664,11 +679,12 @@
       "id": "scanned-ocr",
       "family": "ocr-searchable-pdfs",
       "public_claim": "OCR and searchable-PDF workflows remain provider-gated and opt-in.",
-      "support_level": "documented_limitation",
+      "support_level": "preview",
       "evidence": [
         "fixtures/corpus/scanned-ocr/README.md",
         "scripts/ocr_searchable_pdf_contract_smoke.py",
-        "docs/compatibility-corpus-governance.md"
+        "docs/compatibility-corpus-governance.md",
+        "native/macos/FeReaderNativeApp.swift"
       ],
       "oracle_requirements": [
         "PDFium",
@@ -687,11 +703,12 @@
       "id": "searchable-pdf-gating",
       "family": "ocr-searchable-pdfs",
       "public_claim": "Keep OCR-backed searchable-PDF planning provider-gated and opt-in until quality evidence lands.",
-      "support_level": "documented_limitation",
+      "support_level": "preview",
       "evidence": [
         "scripts/ocr_searchable_pdf_contract_smoke.py",
         "docs/scanning-ocr-ingestion.md",
-        "docs/stable-reader-readiness.md"
+        "docs/stable-reader-readiness.md",
+        "native/macos/FeReaderNativeApp.swift"
       ],
       "oracle_requirements": [],
       "fixtures": [],
