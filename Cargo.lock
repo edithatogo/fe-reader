@@ -1081,6 +1081,7 @@ version = "0.1.0"
 dependencies = [
  "proptest",
  "serde",
+ "serde_json",
  "sha2",
  "thiserror",
  "time",
@@ -1143,6 +1144,8 @@ name = "fe_reader_jobs"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "serde_json",
+ "thiserror",
  "uuid",
 ]
 
@@ -1168,16 +1171,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
-]
-
-[[package]]
-name = "fe_reader_observability"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "serde",
- "serde_json",
- "tracing",
 ]
 
 [[package]]

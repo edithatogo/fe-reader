@@ -241,22 +241,27 @@ fn escape_pdf_literal(s: &str) -> String {
     out
 }
 
-/// Appends an incremental `/Type /Sig` revision with a fixed-size `/Contents` placeholder
-/// and computes the exact `/ByteRange` and detached data bytes to sign.
+/// Appends an incremental signature field and computes its exact detached byte ranges.
 pub fn prepare_signature_placeholder_bytes(
     input: &[u8],
     signer_name: &str,
     reason: Option<&str>,
     reserve_bytes: usize,
 ) -> Result<PreparedPdfSignature, FeError> {
-    if reserve_bytes < 64 {
+    if !(64..=1024 * 1024).contains(&reserve_bytes) {
         return Err(FeError::new(
-            FeErrorKind::Parse,
-            "reserve_bytes must be at least 64",
+            FeErrorKind::InvalidInput,
+            "reserve_bytes must be between 64 and 1048576",
         ));
     }
     let doc = Document::load_mem(input)
         .map_err(|err| FeError::new(FeErrorKind::Parse, format!("lopdf parse failed: {err}")))?;
+    if doc.trailer.get(b"Encrypt").is_ok() {
+        return Err(FeError::new(
+            FeErrorKind::InvalidInput,
+            "signature preparation does not support encrypted PDFs",
+        ));
+    }
     if matches!(
         doc.reference_table.cross_reference_type,
         lopdf::xref::XrefType::CrossReferenceStream
@@ -271,9 +276,49 @@ pub fn prepare_signature_placeholder_bytes(
         .get(b"Root")
         .and_then(|o| o.as_reference())
         .map_err(|err| FeError::new(FeErrorKind::Parse, format!("missing /Root: {err}")))?;
+    let mut catalog = doc
+        .get_dictionary(root)
+        .map_err(|err| FeError::new(FeErrorKind::Parse, format!("invalid catalog: {err}")))?
+        .clone();
+    let mut acroform = match catalog.get(b"AcroForm") {
+        Ok(value) => resolved_object(&doc, value)?
+            .as_dict()
+            .map_err(|err| FeError::new(FeErrorKind::Parse, format!("invalid AcroForm: {err}")))?
+            .clone(),
+        Err(_) => Dictionary::new(),
+    };
+    let mut fields = match acroform.get(b"Fields") {
+        Ok(value) => resolved_object(&doc, value)?
+            .as_array()
+            .map_err(|err| FeError::new(FeErrorKind::Parse, format!("invalid Fields: {err}")))?
+            .clone(),
+        Err(_) => Vec::new(),
+    };
+    let sig_id = doc
+        .max_id
+        .checked_add(1)
+        .filter(|id| *id <= u32::MAX - 3)
+        .ok_or_else(|| FeError::new(FeErrorKind::InvalidInput, "PDF object id limit reached"))?;
+    let field_id = sig_id + 1;
+    let acroform_id = sig_id + 2;
+    let size = acroform_id + 1;
+    let mut field = Dictionary::new();
+    field.set("FT", Object::Name(b"Sig".to_vec()));
+    field.set(
+        "T",
+        Object::string_literal(format!("FeReaderSignature{sig_id}").into_bytes()),
+    );
+    field.set("V", Object::Reference((sig_id, 0)));
+    fields.push(Object::Reference((field_id, 0)));
+    acroform.set("Fields", Object::Array(fields));
+    let flags = acroform
+        .get(b"SigFlags")
+        .ok()
+        .and_then(|value| value.as_i64().ok())
+        .unwrap_or(0);
+    acroform.set("SigFlags", flags | 3);
+    catalog.set("AcroForm", Object::Reference((acroform_id, 0)));
     let prev = find_last_startxref(input)?;
-    let sig_id = doc.max_id + 1;
-    let size = sig_id + 1;
 
     let mut out = input.to_vec();
     if !out.ends_with(b"\n") {
@@ -281,13 +326,11 @@ pub fn prepare_signature_placeholder_bytes(
     }
     let sig_offset = out.len();
     let hex_len = reserve_bytes * 2;
-    let placeholder_hex = "0".repeat(hex_len);
     let reason_entry = reason
         .filter(|r| !r.trim().is_empty())
         .map(|r| format!("/Reason {}", escape_pdf_literal(r)))
         .unwrap_or_default();
     let br_placeholder = format!("{:010} {:010} {:010} {:010}", 0, 0, 0, 0);
-
     let sig_prefix = format!(
         "{sig_id} 0 obj\n<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached /Name {} {reason_entry} /ByteRange [",
         escape_pdf_literal(signer_name)
@@ -295,36 +338,79 @@ pub fn prepare_signature_placeholder_bytes(
     let br_marker_offset = sig_offset + sig_prefix.len();
     let sig_mid = format!("{br_placeholder}] /Contents <");
     let contents_hex_offset = br_marker_offset + sig_mid.len();
-    let contents_end_offset = contents_hex_offset + hex_len + 1; // +1 for '>'
-    let sig_suffix = " >>\nendobj\n";
-
+    let contents_end_offset = contents_hex_offset + hex_len + 1;
     out.extend_from_slice(sig_prefix.as_bytes());
     out.extend_from_slice(sig_mid.as_bytes());
-    out.extend_from_slice(placeholder_hex.as_bytes());
-    out.push(b'>');
-    out.extend_from_slice(sig_suffix.as_bytes());
+    out.extend(std::iter::repeat_n(b'0', hex_len));
+    out.extend_from_slice(b"> >>\nendobj\n");
 
+    let mut offsets = vec![((sig_id, 0), sig_offset)];
+    for (id, dictionary) in [
+        ((field_id, 0), field),
+        ((acroform_id, 0), acroform),
+        (root, catalog),
+    ] {
+        let offset = out.len();
+        out.extend_from_slice(format!("{} {} obj\n", id.0, id.1).as_bytes());
+        lopdf::Writer::write_object(&mut out, &Object::Dictionary(dictionary))
+            .map_err(|err| FeError::new(FeErrorKind::Parse, err.to_string()))?;
+        out.extend_from_slice(b"\nendobj\n");
+        offsets.push((id, offset));
+    }
+    offsets.sort_by_key(|(id, _)| *id);
     let xref_offset = out.len();
-    let trailer = format!(
-        "xref\n0 1\n0000000000 65535 f \n{sig_id} 1\n{sig_offset:010} 00000 n \ntrailer\n<< /Size {size} /Root {} {} R /Prev {prev} >>\nstartxref\n{xref_offset}\n%%EOF\n",
-        root.0, root.1
-    );
-    out.extend_from_slice(trailer.as_bytes());
+    out.extend_from_slice(b"xref\n0 1\n0000000000 65535 f \n");
+    for ((id, generation), offset) in offsets {
+        if offset > 9_999_999_999 {
+            return Err(FeError::new(
+                FeErrorKind::InvalidInput,
+                "classic xref offset limit reached",
+            ));
+        }
+        out.extend_from_slice(format!("{id} 1\n{offset:010} {generation:05} n \n").as_bytes());
+    }
+    let mut trailer = doc.trailer.clone();
+    trailer.set("Size", i64::from(size));
+    trailer.set("Root", Object::Reference(root));
+    trailer.set("Prev", prev as i64);
+    trailer.remove(b"XRefStm");
+    out.extend_from_slice(b"trailer\n");
+    lopdf::Writer::write_object(&mut out, &Object::Dictionary(trailer))
+        .map_err(|err| FeError::new(FeErrorKind::Parse, err.to_string()))?;
+    out.extend_from_slice(format!("\nstartxref\n{xref_offset}\n%%EOF\n").as_bytes());
 
-    let len1 = (contents_hex_offset - 1) as u64; // up to '<'
-    let off2 = contents_end_offset as u64; // right after '>'
-    let len2 = (out.len() as u64).saturating_sub(off2);
-    let byte_range = [0u64, len1, off2, len2];
-
+    let len1 = (contents_hex_offset - 1) as u64;
+    let off2 = contents_end_offset as u64;
+    let len2 = out.len() as u64 - off2;
+    let byte_range = [0, len1, off2, len2];
     let br_formatted = format!("{:010} {:010} {:010} {:010}", 0, len1, off2, len2);
-    debug_assert_eq!(br_formatted.len(), br_placeholder.len());
+    if br_formatted.len() != br_placeholder.len() {
+        return Err(FeError::new(
+            FeErrorKind::InvalidInput,
+            "signature ByteRange width exceeded",
+        ));
+    }
     out[br_marker_offset..br_marker_offset + br_formatted.len()]
         .copy_from_slice(br_formatted.as_bytes());
 
+    let verified = Document::load_mem(&out).map_err(|err| {
+        FeError::new(
+            FeErrorKind::Parse,
+            format!("prepared PDF did not reload: {err}"),
+        )
+    })?;
+    let verified_field = verified
+        .get_dictionary((field_id, 0))
+        .map_err(|err| FeError::new(FeErrorKind::Parse, err.to_string()))?;
+    if verified_field.get(b"V").and_then(Object::as_reference).ok() != Some((sig_id, 0)) {
+        return Err(FeError::new(
+            FeErrorKind::Parse,
+            "signature field was not registered",
+        ));
+    }
     let mut signed_data = Vec::with_capacity((len1 + len2) as usize);
     signed_data.extend_from_slice(&out[..len1 as usize]);
     signed_data.extend_from_slice(&out[off2 as usize..]);
-
     Ok(PreparedPdfSignature {
         prepared_bytes: out,
         byte_range,
@@ -333,26 +419,73 @@ pub fn prepare_signature_placeholder_bytes(
     })
 }
 
-/// Inserts DER-encoded CMS/PKCS#7 bytes into a prepared PDF signature placeholder and verifies `/ByteRange`.
+fn resolved_object(doc: &Document, value: &Object) -> Result<Object, FeError> {
+    match value {
+        Object::Reference(id) => doc
+            .get_object(*id)
+            .cloned()
+            .map_err(|err| FeError::new(FeErrorKind::Parse, err.to_string())),
+        value => Ok(value.clone()),
+    }
+}
+
+/// Fills a prepared signature slot while preserving all existing signed byte ranges.
+/// This verifies PDF structure and byte integrity, not CMS trust or signer identity.
 pub fn finalize_signature_bytes(
     prepared: &[u8],
     byte_range: [u64; 4],
     cms_der: &[u8],
 ) -> Result<Vec<u8>, FeError> {
     let [off1, len1, off2, len2] = byte_range;
-    if off1 != 0 || off2 <= len1 || off2 + len2 != prepared.len() as u64 {
+    if off1 != 0
+        || len1.checked_add(2).is_none_or(|min_end| off2 < min_end)
+        || off2.checked_add(len2) != Some(prepared.len() as u64)
+        || cms_der.is_empty()
+    {
         return Err(FeError::new(
-            FeErrorKind::Parse,
-            "invalid ByteRange for prepared signature",
+            FeErrorKind::InvalidInput,
+            "invalid ByteRange or empty CMS for prepared signature",
         ));
     }
-    let slot_start = (len1 as usize) + 1; // after '<'
-    let slot_end = (off2 as usize) - 1; // before '>'
-    let slot_hex_len = slot_end.saturating_sub(slot_start);
+    let slot_start = len1 as usize + 1;
+    let slot_end = off2 as usize - 1;
+    let slot_hex_len = slot_end - slot_start;
+    if prepared[len1 as usize] != b'<'
+        || prepared[slot_end] != b'>'
+        || slot_hex_len % 2 != 0
+        || !prepared[slot_start..slot_end]
+            .iter()
+            .all(|byte| *byte == b'0')
+    {
+        return Err(FeError::new(
+            FeErrorKind::InvalidInput,
+            "ByteRange does not identify an empty hexadecimal signature placeholder",
+        ));
+    }
+    let before = inspect_signatures_bytes(prepared)?;
+    let matching: Vec<_> = before
+        .signatures
+        .iter()
+        .filter(|signature| signature.byte_range == Some(byte_range))
+        .collect();
+    if matching.len() != 1
+        || !matching[0].byte_range_valid
+        || !matching[0].byte_range_covers_file_end
+        || before
+            .signatures
+            .iter()
+            .any(|signature| !signature.byte_range_valid)
+    {
+        return Err(FeError::new(
+            FeErrorKind::InvalidInput,
+            "ByteRange must identify one current signature and preserve valid earlier ranges",
+        ));
+    }
+    let target_id = &matching[0].object_id;
     let cms_hex = to_hex(cms_der);
     if cms_hex.len() > slot_hex_len {
         return Err(FeError::new(
-            FeErrorKind::Parse,
+            FeErrorKind::InvalidInput,
             format!(
                 "CMS payload ({} hex chars) exceeds reserved /Contents slot ({slot_hex_len})",
                 cms_hex.len()
@@ -361,13 +494,30 @@ pub fn finalize_signature_bytes(
     }
     let mut out = prepared.to_vec();
     out[slot_start..slot_start + cms_hex.len()].copy_from_slice(cms_hex.as_bytes());
-
-    let verified = inspect_signatures_bytes(&out)?;
-    if !verified.all_byte_ranges_intact {
-        return Err(FeError::new(
-            FeErrorKind::Parse,
-            "finalized signature failed ByteRange verification",
-        ));
+    let after = inspect_signatures_bytes(&out)?;
+    for original in &before.signatures {
+        let unchanged = after
+            .signatures
+            .iter()
+            .find(|signature| signature.object_id == original.object_id);
+        let Some(verified) = unchanged else {
+            return Err(FeError::new(
+                FeErrorKind::Parse,
+                "signature disappeared during finalization",
+            ));
+        };
+        if verified.byte_range != original.byte_range
+            || !verified.byte_range_valid
+            || verified.signed_bytes_sha256 != original.signed_bytes_sha256
+            || (original.object_id != *target_id
+                && verified.cms_pkcs7_hex != original.cms_pkcs7_hex)
+            || (original.object_id == *target_id && !verified.byte_range_covers_file_end)
+        {
+            return Err(FeError::new(
+                FeErrorKind::Parse,
+                "finalized signature failed byte-integrity verification",
+            ));
+        }
     }
     Ok(out)
 }
@@ -472,5 +622,163 @@ mod tests {
             report.signatures[0].cms_pkcs7_hex.as_deref(),
             Some("3003020101")
         );
+    }
+    fn fixture() -> Vec<u8> {
+        fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../fixtures/corpus/basic/text-search-fixture.pdf"
+        ))
+        .unwrap()
+    }
+
+    fn registered_signature_fields(doc: &Document) -> Vec<lopdf::ObjectId> {
+        let acroform_id = doc
+            .catalog()
+            .unwrap()
+            .get(b"AcroForm")
+            .unwrap()
+            .as_reference()
+            .unwrap();
+        doc.get_dictionary(acroform_id)
+            .unwrap()
+            .get(b"Fields")
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|field| field.as_reference().ok())
+            .collect()
+    }
+
+    #[test]
+    fn preparation_registers_signature_and_preserves_existing_acroform_fields() {
+        for indirect in [false, true] {
+            let mut doc = Document::load_mem(&fixture()).unwrap();
+            let mut old_field = Dictionary::new();
+            old_field.set("FT", Object::Name(b"Tx".to_vec()));
+            old_field.set("T", Object::string_literal(b"ExistingField".to_vec()));
+            old_field.set("V", Object::string_literal(b"Keep me".to_vec()));
+            let old_field_id = doc.add_object(old_field);
+            let fields_id = doc.add_object(Object::Array(vec![Object::Reference(old_field_id)]));
+            let mut form = Dictionary::new();
+            form.set("Fields", Object::Reference(fields_id));
+            form.set("NeedAppearances", true);
+            let form_object = if indirect {
+                Object::Reference(doc.add_object(form))
+            } else {
+                Object::Dictionary(form)
+            };
+            let root = doc.trailer.get(b"Root").unwrap().as_reference().unwrap();
+            doc.get_dictionary_mut(root)
+                .unwrap()
+                .set("AcroForm", form_object);
+            let mut input = Vec::new();
+            doc.save_to(&mut input).unwrap();
+            let prepared =
+                prepare_signature_placeholder_bytes(&input, "Signer", None, 128).unwrap();
+            assert!(prepared.prepared_bytes.starts_with(&input));
+            let parsed = Document::load_mem(&prepared.prepared_bytes).unwrap();
+            let fields = registered_signature_fields(&parsed);
+            assert_eq!(fields.len(), 2);
+            assert_eq!(fields[0], old_field_id);
+            assert_eq!(
+                parsed
+                    .get_dictionary(old_field_id)
+                    .unwrap()
+                    .get(b"V")
+                    .unwrap()
+                    .as_str()
+                    .unwrap(),
+                b"Keep me"
+            );
+            let signature_field = parsed.get_dictionary(fields[1]).unwrap();
+            assert_eq!(
+                signature_field.get(b"FT").unwrap().as_name().unwrap(),
+                b"Sig"
+            );
+            let signature_id = signature_field.get(b"V").unwrap().as_reference().unwrap();
+            assert_eq!(
+                parse_byte_range(parsed.get_dictionary(signature_id).unwrap()),
+                Some(prepared.byte_range)
+            );
+            let form_id = parsed
+                .catalog()
+                .unwrap()
+                .get(b"AcroForm")
+                .unwrap()
+                .as_reference()
+                .unwrap();
+            let form = parsed.get_dictionary(form_id).unwrap();
+            assert!(form.get(b"NeedAppearances").unwrap().as_bool().unwrap());
+            assert_eq!(form.get(b"SigFlags").unwrap().as_i64().unwrap() & 3, 3);
+        }
+    }
+
+    #[test]
+    fn second_signature_preserves_first_revision_signature() {
+        let first = prepare_signature_placeholder_bytes(&fixture(), "First", None, 128).unwrap();
+        let first_signed = finalize_signature_bytes(
+            &first.prepared_bytes,
+            first.byte_range,
+            &[0x30, 0x03, 0x02, 0x01, 0x01],
+        )
+        .unwrap();
+        let first_report = inspect_signatures_bytes(&first_signed).unwrap();
+        let second =
+            prepare_signature_placeholder_bytes(&first_signed, "Second", None, 128).unwrap();
+        assert!(second.prepared_bytes.starts_with(&first_signed));
+        let second_signed = finalize_signature_bytes(
+            &second.prepared_bytes,
+            second.byte_range,
+            &[0x30, 0x03, 0x02, 0x01, 0x02],
+        )
+        .unwrap();
+        let report = inspect_signatures_bytes(&second_signed).unwrap();
+        assert_eq!(report.signature_count, 2);
+        let previous = report
+            .signatures
+            .iter()
+            .find(|signature| signature.signer_name.as_deref() == Some("First"))
+            .unwrap();
+        let current = report
+            .signatures
+            .iter()
+            .find(|signature| signature.signer_name.as_deref() == Some("Second"))
+            .unwrap();
+        assert!(previous.byte_range_valid);
+        assert!(!previous.byte_range_covers_file_end);
+        assert_eq!(
+            previous.signed_bytes_sha256,
+            first_report.signatures[0].signed_bytes_sha256
+        );
+        assert_eq!(
+            previous.cms_pkcs7_hex,
+            first_report.signatures[0].cms_pkcs7_hex
+        );
+        assert!(current.byte_range_valid && current.byte_range_covers_file_end);
+        assert_eq!(current.byte_range, Some(second.byte_range));
+        assert_eq!(
+            registered_signature_fields(&Document::load_mem(&second_signed).unwrap()).len(),
+            2
+        );
+    }
+
+    #[test]
+    fn finalization_rejects_overflow_wrong_slot_and_already_filled_signature() {
+        let prepared =
+            prepare_signature_placeholder_bytes(&fixture(), "Signer", None, 128).unwrap();
+        let cms = [0x30, 0x03, 0x02, 0x01, 0x01];
+        assert!(
+            finalize_signature_bytes(&prepared.prepared_bytes, [0, 1, u64::MAX, 1], &cms).is_err()
+        );
+        assert!(
+            finalize_signature_bytes(&prepared.prepared_bytes, prepared.byte_range, &[]).is_err()
+        );
+        let mut wrong = prepared.byte_range;
+        wrong[1] -= 1;
+        assert!(finalize_signature_bytes(&prepared.prepared_bytes, wrong, &cms).is_err());
+        let signed =
+            finalize_signature_bytes(&prepared.prepared_bytes, prepared.byte_range, &cms).unwrap();
+        assert!(finalize_signature_bytes(&signed, prepared.byte_range, &cms).is_err());
     }
 }
