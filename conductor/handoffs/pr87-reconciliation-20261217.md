@@ -40,6 +40,12 @@ establish CMS cryptographic validity, signer identity or certificate trust.
 - A separate source review covered the signature object registration,
   exact-range finalization, preservation checks and shared mutation boundary;
   no blocking finding remained in that scoped review.
+- Subsequent locked `cargo check -p fe_reader_cli -p fe_reader_render --tests`
+  passed. It exposed a duplicate `pixel_dimensions` method from the reconciled
+  render implementations; one shared checked calculation now preserves main's
+  rounding and full request validation while enforcing the retained tile bounds.
+  The added regression compiles and covers rounding, document/rotation guards
+  and the 64 MiB allocation bound.
 - Native CLI/render validation was interrupted by resource exhaustion
   (`read-fonts` rustc received SIGKILL). The complete workspace clippy/test and
   supply-chain qualification have not been claimed as passing locally.

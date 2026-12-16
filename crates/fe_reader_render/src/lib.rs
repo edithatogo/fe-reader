@@ -105,12 +105,7 @@ impl RenderTileRequest {
     /// Maximum byte size for a single RGBA8 rendered tile (64 MiB).
     const MAX_TILE_BYTES: usize = 64 * 1024 * 1024;
 
-    /// Computes validated pixel dimensions `(width, height)` for this tile request.
-    ///
-    /// # Errors
-    ///
-    /// Returns a render error if geometry or scale are non-finite, non-positive, or exceed limits.
-    pub fn pixel_dimensions(&self) -> Result<(u32, u32), RenderError> {
+    fn checked_pixel_dimensions(&self) -> Result<(u32, u32), RenderError> {
         if !self.tile_rect.x.is_finite()
             || !self.tile_rect.y.is_finite()
             || !self.tile_rect.width.is_finite()
@@ -126,10 +121,12 @@ impl RenderTileRequest {
                 "scale must be positive and finite",
             ));
         }
-        let scaled_w = f64::from(self.tile_rect.width) * f64::from(self.scale);
-        let scaled_h = f64::from(self.tile_rect.height) * f64::from(self.scale);
+        let scaled_w = (f64::from(self.tile_rect.width) * f64::from(self.scale)).round();
+        let scaled_h = (f64::from(self.tile_rect.height) * f64::from(self.scale)).round();
         if !scaled_w.is_finite()
             || !scaled_h.is_finite()
+            || scaled_w <= 0.0
+            || scaled_h <= 0.0
             || scaled_w > f64::from(Self::MAX_TILE_DIMENSION_PX)
             || scaled_h > f64::from(Self::MAX_TILE_DIMENSION_PX)
         {
@@ -162,7 +159,7 @@ impl RenderTileRequest {
                 "document_ref must not be empty",
             ));
         }
-        self.pixel_dimensions()?;
+        self.checked_pixel_dimensions()?;
         if self.rotation_degrees.rem_euclid(90) != 0 {
             return Err(RenderError::invalid_request(
                 "rotation_degrees must be a multiple of 90",
@@ -175,23 +172,10 @@ impl RenderTileRequest {
     ///
     /// # Errors
     ///
-    /// Returns a render error if the request is invalid or scaled pixel dimensions overflow `u32`.
+    /// Returns a render error if the request is invalid or exceeds the tile dimension/byte limits.
     pub fn pixel_dimensions(&self) -> Result<(u32, u32), RenderError> {
         self.validate()?;
-        let scaled_w = (f64::from(self.tile_rect.width) * f64::from(self.scale)).round();
-        let scaled_h = (f64::from(self.tile_rect.height) * f64::from(self.scale)).round();
-        if !scaled_w.is_finite()
-            || !scaled_h.is_finite()
-            || scaled_w <= 0.0
-            || scaled_h <= 0.0
-            || scaled_w > f64::from(u32::MAX)
-            || scaled_h > f64::from(u32::MAX)
-        {
-            return Err(RenderError::invalid_request(
-                "scaled tile dimensions must be positive and fit in u32",
-            ));
-        }
-        Ok(((scaled_w as u32).max(1), (scaled_h as u32).max(1)))
+        self.checked_pixel_dimensions()
     }
 }
 
@@ -638,6 +622,28 @@ mod tests {
             acceleration: AccelerationPreference::CpuOnly,
         };
         assert!(request.validate().is_err());
+    }
+
+    #[test]
+    fn pixel_dimensions_preserve_rounding_and_all_request_guards() {
+        let mut request = RenderTileRequest {
+            document_ref: "doc".to_string(),
+            page_index: PageIndex(0),
+            tile_rect: PdfRect::new(0.0, 0.0, 10.6, 10.4),
+            scale: 1.0,
+            rotation_degrees: 0,
+            color_mode: ColorMode::Normal,
+            acceleration: AccelerationPreference::CpuOnly,
+        };
+        assert_eq!(request.pixel_dimensions().unwrap(), (11, 10));
+        request.document_ref = " ".to_string();
+        assert!(request.pixel_dimensions().is_err());
+        request.document_ref = "doc".to_string();
+        request.rotation_degrees = 1;
+        assert!(request.pixel_dimensions().is_err());
+        request.rotation_degrees = 0;
+        request.tile_rect = PdfRect::new(0.0, 0.0, 4096.0, 4097.0);
+        assert!(request.pixel_dimensions().is_err());
     }
 
     #[test]
