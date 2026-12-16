@@ -13,13 +13,8 @@ use hayro::vello_cpu::color::palette::css::WHITE;
 use hayro::vello_cpu::{Pixmap, RasterizerSettings, RenderContext, Resources, TargetInit};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
-<<<<<<< HEAD
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-||||||| c255439
-=======
-use std::sync::Arc;
->>>>>>> backup/local-pre-sync-20261129
 
 /// Crate name exposed for smoke tests and workspace health checks.
 pub const CRATE_NAME: &str = env!("CARGO_PKG_NAME");
@@ -679,7 +674,6 @@ mod tests {
         assert!(cache.get(&first_key).is_none());
         assert!(cache.get(&second_key).is_some());
     }
-<<<<<<< HEAD
 
     #[test]
     fn cancellable_render_stops_when_token_is_cancelled() {
@@ -702,8 +696,6 @@ mod tests {
             .unwrap_err();
         assert!(err.message.contains("cancelled"));
     }
-||||||| c255439
-=======
 
     #[test]
     fn request_validation_rejects_infinite_and_oversized_tiles() {
@@ -824,5 +816,4 @@ mod tests {
         cache.insert(tile);
         assert!(cache.get(&cache_key).is_some());
     }
->>>>>>> backup/local-pre-sync-20261129
 }

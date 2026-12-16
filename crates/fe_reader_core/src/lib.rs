@@ -294,6 +294,22 @@ pub enum PatchOperation {
         /// Stamp template id or opaque asset reference.
         stamp_ref: String,
     },
+    /// Prepare an approval-bound incremental PDF signature field.
+    PrepareSignature {
+        /// Signer display name recorded in the PDF.
+        signer_name: String,
+        /// Optional signing reason.
+        reason: Option<String>,
+        /// Reserved CMS payload capacity in bytes.
+        reserve_bytes: usize,
+    },
+    /// Fill the reserved signature slot without changing any signed byte slice.
+    FinalizeSignature {
+        /// Approved byte ranges for the prepared revision.
+        byte_range: [u64; 4],
+        /// SHA-256 of the externally supplied CMS payload.
+        cms_sha256_hex: String,
+    },
     /// Plan-only page deletion.
     DeletePages {
         /// Zero-based page indexes to delete.
@@ -358,7 +374,10 @@ impl PatchOperation {
             Self::SetMetadata { key, .. } if key == "metadata_scrub_mode" => {
                 WriteMode::SanitizingRewrite
             }
-            Self::SetMetadata { .. } => WriteMode::IncrementalAppend,
+            Self::SetMetadata { .. } | Self::PrepareSignature { .. } => {
+                WriteMode::IncrementalAppend
+            }
+            Self::FinalizeSignature { .. } => WriteMode::FullRewrite,
             Self::DeletePages { .. } | Self::RotatePages { .. } | Self::ReorderPages { .. } => {
                 WriteMode::FullRewrite
             }
@@ -1943,5 +1962,26 @@ mod tests {
 
     fn unique_temp_path(name: &str) -> std::path::PathBuf {
         std::env::temp_dir().join(format!("fe-reader-{}-{name}", Uuid::new_v4()))
+    }
+    #[test]
+    fn signature_plan_operations_are_mutations_with_explicit_write_modes() {
+        let prepare = PatchOperation::PrepareSignature {
+            signer_name: "Signer".into(),
+            reason: None,
+            reserve_bytes: 128,
+        };
+        let finalize = PatchOperation::FinalizeSignature {
+            byte_range: [0, 100, 358, 100],
+            cms_sha256_hex: "00".repeat(32),
+        };
+        assert!(prepare.mutates_document());
+        assert!(finalize.mutates_document());
+        assert_eq!(prepare.required_write_mode(), WriteMode::IncrementalAppend);
+        assert_eq!(finalize.required_write_mode(), WriteMode::FullRewrite);
+        for operation in [prepare, finalize] {
+            let encoded = serde_json::to_string(&operation).unwrap();
+            let decoded: PatchOperation = serde_json::from_str(&encoded).unwrap();
+            assert_eq!(decoded, operation);
+        }
     }
 }

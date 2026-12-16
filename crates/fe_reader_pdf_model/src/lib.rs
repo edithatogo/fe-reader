@@ -483,15 +483,14 @@ pub fn inspect_redaction_leak_scan_bytes(
 pub fn sniff_pdf_bytes(bytes: &[u8]) -> Result<PdfDocumentSummary, FeError> {
     let (raw, version) = require_pdf_header(bytes)?;
     let prefix_len = bytes.len().min(4096);
-    let prefix = String::from_utf8_lossy(&bytes[..prefix_len]);
-    let full = String::from_utf8_lossy(bytes);
+    let tail_start = bytes.len().saturating_sub(1024);
     Ok(PdfDocumentSummary {
         document_id: DocumentId::new(),
         fingerprint: DocumentFingerprint::from_bytes(bytes),
         header: PdfHeader { version, raw },
-        encrypted_hint: full.contains("/Encrypt"),
-        linearized_hint: prefix.contains("/Linearized"),
-        eof_marker_hint: full.contains("%%EOF"),
+        encrypted_hint: contains_bytes(bytes, b"/Encrypt"),
+        linearized_hint: contains_bytes(&bytes[..prefix_len], b"/Linearized"),
+        eof_marker_hint: contains_bytes(&bytes[tail_start..], b"%%EOF"),
         parser: inspect_pdf_with_lopdf(bytes),
     })
 }
@@ -510,34 +509,7 @@ fn require_pdf_header(bytes: &[u8]) -> Result<(String, String), FeError> {
     }
     let raw = String::from_utf8_lossy(first_line).to_string();
     let version = raw.strip_prefix("%PDF-").unwrap_or("").trim().to_string();
-<<<<<<< HEAD
     Ok((raw, version))
-||||||| c255439
-    let prefix_len = bytes.len().min(4096);
-    let prefix = String::from_utf8_lossy(&bytes[..prefix_len]);
-    let full = String::from_utf8_lossy(bytes);
-    Ok(PdfDocumentSummary {
-        document_id: DocumentId::new(),
-        fingerprint: DocumentFingerprint::from_bytes(bytes),
-        header: PdfHeader { version, raw },
-        encrypted_hint: full.contains("/Encrypt"),
-        linearized_hint: prefix.contains("/Linearized"),
-        eof_marker_hint: full.contains("%%EOF"),
-        parser: inspect_pdf_with_lopdf(bytes),
-    })
-=======
-    let prefix_len = bytes.len().min(4096);
-    let tail_start = bytes.len().saturating_sub(1024);
-    Ok(PdfDocumentSummary {
-        document_id: DocumentId::new(),
-        fingerprint: DocumentFingerprint::from_bytes(bytes),
-        header: PdfHeader { version, raw },
-        encrypted_hint: contains_bytes(bytes, b"/Encrypt"),
-        linearized_hint: contains_bytes(&bytes[..prefix_len], b"/Linearized"),
-        eof_marker_hint: contains_bytes(&bytes[tail_start..], b"%%EOF"),
-        parser: inspect_pdf_with_lopdf(bytes),
-    })
->>>>>>> backup/local-pre-sync-20261129
 }
 
 fn contains_bytes(haystack: &[u8], needle: &[u8]) -> bool {
@@ -571,7 +543,6 @@ fn inspect_pdf_with_lopdf(bytes: &[u8]) -> PdfParserSummary {
     }
 }
 
-<<<<<<< HEAD
 fn inspect_lab_with_lopdf(bytes: &[u8]) -> PdfLabSession {
     let fingerprint = DocumentFingerprint::from_bytes(bytes);
     let session_id = format!("lab-{}", &fingerprint.sha256_hex[..16]);
@@ -989,8 +960,6 @@ fn sha256_hex(bytes: &[u8]) -> String {
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-||||||| c255439
-=======
 /// Extracts non-empty text spans per page from PDF bytes using `lopdf`.
 ///
 /// # Errors
@@ -1198,7 +1167,6 @@ fn classify_dangerous_subtype(subtype: &[u8]) -> Option<DangerousActionKind> {
     }
 }
 
->>>>>>> backup/local-pre-sync-20261129
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1412,7 +1380,6 @@ mod tests {
         entries.extend_from_slice(&field_2.to_be_bytes());
         entries.extend_from_slice(&field_3.to_be_bytes());
     }
-<<<<<<< HEAD
 
     fn lopdf_text_fixture(text: &str) -> Vec<u8> {
         use lopdf::content::{Content, Operation};
@@ -1469,8 +1436,6 @@ mod tests {
         document.save_to(&mut bytes).unwrap();
         bytes
     }
-||||||| c255439
-=======
 
     #[test]
     fn eof_marker_only_checked_near_tail_with_binary_bytes() {
@@ -1529,5 +1494,4 @@ mod tests {
         assert!(kinds.contains(&DangerousActionKind::JavaScript));
         assert!(kinds.contains(&DangerousActionKind::Launch));
     }
->>>>>>> backup/local-pre-sync-20261129
 }
