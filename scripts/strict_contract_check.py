@@ -15,7 +15,7 @@ def reviewed_conflict_observer(workflow: Path, body: str) -> bool:
     """Allow only ADR-0013's reviewed caller and retained immutable source."""
     if workflow.name != 'merge-conflict-reconcile.yml':
         return False
-    caller_sha256 = 'dd7a3c925314a5f9ad4f33601e1b7963678e1dd56d84819a61847c69418ae530'
+    caller_sha256 = 'd9b2339cc4e9619f1542b62dae92c6a7e89870399ecba4f3d65b1a19735e8452'
     if hashlib.sha256(body.encode('utf-8')).hexdigest() != caller_sha256:
         return False
     adr = ROOT / 'docs/adr/0013-source-pinned-conflict-observer.json'

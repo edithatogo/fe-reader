@@ -7,13 +7,13 @@
     "The shared workflow is pinned to a full commit. Its checked-out central source must equal standards_revision; persist-credentials is false and the caller supplies only contents:read and pull-requests:read.",
     "The only accepted caller is .github/workflows/merge-conflict-reconcile.yml. A changed pin, permissions, inherited secrets, local execution, additional job or loop guard requires a new source review and an explicit policy/ADR update; it cannot silently inherit this exception.",
     "The retained shared-source bytes have exactly one reconcile job with timeout-minutes:12. Their SHA256 and Git blob must match the independently observed immutable source before that bound is used.",
-    "Default-branch push, relevant PR events, other-workflow requested/completed events, manual dispatch and the daily schedule refresh observation. Self-workflow events are excluded. GitHub concurrency preserves at most one running and one pending run; this is not a promise that every intermediate event executes.",
+    "Default-branch push, relevant PR events, manual dispatch and the daily schedule refresh observation. Wildcard workflow_run events are excluded to prevent cascading runs. GitHub concurrency preserves at most one running and one pending run; this is not a promise that every intermediate event executes.",
     "This is repository engineering observer adoption, not a new PDF capability, model admission, workflow write permission or promotion of advisory checks to required gates. Existing branch checks and Conductor notes/publication requirements remain in force.",
     "Rollback removes the new caller and this ADR together with the named-caller exception; ordinary trigger refusal remains. A future shared-source pin must be re-reviewed and requalified."
   ],
   "caller": {
     "path": ".github/workflows/merge-conflict-reconcile.yml",
-    "sha256": "dd7a3c925314a5f9ad4f33601e1b7963678e1dd56d84819a61847c69418ae530"
+    "sha256": "d9b2339cc4e9619f1542b62dae92c6a7e89870399ecba4f3d65b1a19735e8452"
   },
   "shared_workflow": {
     "repository": "edithatogo/repository-standards",

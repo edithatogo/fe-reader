@@ -31,7 +31,8 @@ retains the exact shared workflow at
 Its Git blob is `8f05c4e0f48445c1c45da0027a9f3541a2dd49f2` and SHA256 is
 `6d88a693cd681cbe03b426679deb68c1b780948c87e8467931eca636a46c90a4`.
 The caller's LF-normalised SHA256 is
-`dd7a3c925314a5f9ad4f33601e1b7963678e1dd56d84819a61847c69418ae530`.
+`d9b2339cc4e9619f1542b62dae92c6a7e89870399ecba4f3d65b1a19735e8452` (with the
+wildcard `workflow_run` trigger removed to prevent cascading runs).
 
 The checker reads at most 16 KiB of the regular ADR file. Only the accepted
 named ADR, exact caller digest and exact shared-source identity/content qualify.
