@@ -18,7 +18,6 @@ members = [
   "crates/fe_reader_text",
   "crates/fe_reader_compat",
   "crates/fe_reader_updates",
-  "crates/fe_reader_observability",
   "crates/fe_reader_ir",
   "crates/fe_reader_jobs",
   "crates/fe_reader_config",

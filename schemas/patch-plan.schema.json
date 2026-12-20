@@ -279,6 +279,62 @@
                 }
               }
             }
+          },
+          {
+            "type": "object",
+            "required": [
+              "op",
+              "signer_name",
+              "reason",
+              "reserve_bytes"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "op": {
+                "const": "prepare_signature"
+              },
+              "signer_name": {
+                "type": "string"
+              },
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "reserve_bytes": {
+                "type": "integer",
+                "minimum": 64,
+                "maximum": 1048576
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "op",
+              "byte_range",
+              "cms_sha256_hex"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "op": {
+                "const": "finalize_signature"
+              },
+              "byte_range": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "minItems": 4,
+                "maxItems": 4
+              },
+              "cms_sha256_hex": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              }
+            }
           }
         ]
       },
