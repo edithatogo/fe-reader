@@ -452,7 +452,7 @@ pub fn finalize_signature_bytes(
     let slot_hex_len = slot_end - slot_start;
     if prepared[len1 as usize] != b'<'
         || prepared[slot_end] != b'>'
-        || slot_hex_len % 2 != 0
+        || !slot_hex_len.is_multiple_of(2)
         || !prepared[slot_start..slot_end]
             .iter()
             .all(|byte| *byte == b'0')

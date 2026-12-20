@@ -58,3 +58,49 @@ required GitHub Actions for the final SHA, including native/platform,
 supply-chain and API compatibility validation, before merging or declaring
 the track complete. See `docs/api-compatibility-governance.md` for the signing
 CLI migration, typed operation additions and preview versioning decision.
+
+## Hosted failure follow-through — 20 December 2026
+
+The retained head `0b52ac2290827aa52440f931e38e5fc4050f4bec` completed its
+hosted workspace tests, then failed Clippy's `manual_is_multiple_of` lint in
+signature finalization. Use the supported integer method with the same even-slot
+requirement; the mutation authorization and signed-byte checks are unchanged.
+
+The security-policy job identified serde_json advisories and yanked serde-family
+and pin-project-lite versions. Normal Cargo 1.95.0 resolution updates both active
+locks to serde/serde_core/serde_derive 1.0.230, serde_json 1.0.157 and
+pin-project-lite 0.2.19. The current registry also reports sha2 0.11.2 yanked, so
+both locks select 0.11.3. The standalone fuzz lock is reconciled with the existing
+lopdf 0.47.0 manifest and its required dependency closure. No dependency policy
+exception or manifest feature is changed; broader dependency PR #89 remains
+separate.
+
+The Android job's emulator exited because automatic fallback selected software
+CPU emulation, which the installed emulator no longer supports. Enable the
+official runner's KVM access setup, check the device permissions, and require
+hardware acceleration before running the existing emulator smoke command.
+Actual emulator execution remains a hosted gate.
+
+Local formatting passes. A one-job Rust 1.95.0 workspace Clippy attempt with
+debug information disabled was terminated by SIGKILL while compiling syn; this
+is retained as an interrupted qualification, not a native pass or a diagnosed
+resource cause. Fresh final-head Clippy, tests, supply-chain and platform checks
+remain required before receiving.
+
+The shared offline-security caller remains unchanged. Its two prior runs were
+cancelled after queueing for 24 hours. Current central policy still requires the
+configured offline self-hosted runner for ordinary consumers; its public-runner
+qualification is explicitly restricted to Aegis Archive. Neither this patch nor
+that separate qualification establishes Fe Reader offline-security execution.
+
+After executor recovery, the complete locked fuzz dependency tree resolves
+successfully. Both lockfiles retain their recorded SHA-256 identities after
+validation. CI policy, Conductor lifecycle and the strict-contract aggregate
+pass, and independent review accepts the complete fuzz closure and the other
+four changed files. The unchanged supply-chain gate passes: cargo-deny 0.20.2
+accepts advisories, bans, licenses and sources; cargo-audit 0.22.2 retains six
+allowed warnings (basic-toml, bincode, chrono, paste, proc-macro-error2 and rustix).
+The standalone fuzz lock also passes cargo-audit with its existing warning
+disposition. Cargo-vet is unavailable, so its advisory dependency-audit coverage
+is explicitly unverified. These results do not replace the pending final-source
+native, emulator and hosted qualification.
