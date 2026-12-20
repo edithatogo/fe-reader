@@ -3,8 +3,7 @@
 ## Core
 
 - Rust 2024 by default with the latest verified stable toolchain; experimental/nightly work stays out of core.
-- `lopdf = "0.40.0"`
-- `pdf-writer = "0.14.0"`
+- `lopdf = "0.47.0"`
 - `pdf_oxide = "0.3.47"` target/evaluate
 - `serde`, `serde_json`, `schemars`, `thiserror`, `anyhow`, `sha2`, `uuid`, `time`
 
@@ -52,3 +51,5 @@
 ## v5 note
 
 This v5 package adds PDF Engineering Lab, repair/recovery, differential oracles, API compatibility governance, release evidence, prepress/font fidelity, feature flags and ADR/RFC governance.
+
+Dependencies are added only for implemented consumers. The shared deterministic PDF parser, redaction and verification paths stay in Rust across platforms; native adapters preserve the shared mutation and audit contracts.

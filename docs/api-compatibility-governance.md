@@ -75,3 +75,45 @@ contracts/snapshots/
 ```
 
 See `contracts/rust/api_stability.rs` and `schemas/api-compat-report.schema.json`.
+
+## PR 87 reconciliation: signing and Wave 1 preview migration (17 December 2026)
+
+The preview signing commands now require `--plan-id`, `--expected-sha256` and
+`--approval-token` for both stages. The expected hash for `sign-finalize` is the
+hash of the prepared PDF. Callers must approve each concrete stage against its
+input hash. Both commands enter `WorkflowFacade::apply_signature`, which checks
+policy and records a durable transaction journal before staging output, verifies
+the staged PDF, and returns an audit receipt.
+
+`PatchOperation` adds `prepare_signature` and `finalize_signature` variants. Rust
+callers with exhaustive matches must handle them. Their serialized forms are in
+`schemas/patch-plan.schema.json`. Preparation records `incremental_append`;
+finalization records `full_rewrite` for atomic replacement of the prepared artifact,
+with verification that the earlier signed byte slices remain unchanged.
+
+Signing JSON now follows `schemas/signature-apply.schema.json`. Preparation data
+is under `prepared` (`prepared.byte_range`, `prepared.signed_data_hex`, and
+`prepared.reserved_bytes`), structural inspection is under `signatures`, and the
+response includes `plan`, `receipt`, and `journal_path`. After finalization,
+`prepared` is null. Text output also emits the complete receipt as JSON. Journals
+use a unique transaction suffix next to the output and distinguish committed,
+aborted, and recovery-required operations.
+
+The signature field is registered in the catalog's AcroForm Fields array and
+references its Sig dictionary through V. Existing form fields and earlier PDF
+revisions are preserved. Preparation remains limited to unencrypted classic-xref
+PDFs and reserves between 64 bytes and 1 MiB for CMS. Structural verification and
+receipt success do not establish CMS trust, certificate validity, or signer
+identity; the platform cryptographic verification path remains responsible for
+those checks.
+
+The retained Wave 1 commands add `render`, `extract-text`, and `lab summary`.
+Existing `search` and `lab inspect/text-map/timeline/redaction-scan` keep their
+current contracts. PNG export creates a new output file and refuses to overwrite
+an existing file. The summary scanner is a read-only dictionary diagnostic; the
+shared active-content policy remains the authority for execution decisions.
+
+Versioning decision: these Rust and CLI surfaces remain preview in the current
+0.1 development line. The next published minor release must include these
+migration notes. No UniFFI or C ABI apply entry point is added, and this repair
+does not publish a package or make a stability claim.
