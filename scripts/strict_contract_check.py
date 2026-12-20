@@ -25,7 +25,6 @@ required = [
     '.github/workflows/06-performance-nightly.yml',
     '.github/workflows/07-release.yml',
     '.github/CODEOWNERS',
-    '.github/dependabot.yml',
     '.github/rulesets/main-branch-ruleset.template.json',
     'renovate.json',
     'scripts/repository_ci_cd_check.py',

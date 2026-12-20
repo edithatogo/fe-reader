@@ -43,8 +43,9 @@ if codeowners:
         if not re.search(rf"^{re.escape(pattern)}\s+@\S+", codeowners, re.M):
             failures.append(f"CODEOWNERS missing owned pattern: {pattern}")
 
-dependabot = read(".github/dependabot.yml")
-if dependabot:
+dependabot_path = ROOT / ".github/dependabot.yml"
+if dependabot_path.exists():
+    dependabot = dependabot_path.read_text(encoding="utf-8", errors="replace")
     for token in [
         "package-ecosystem: github-actions",
         "interval: weekly",
