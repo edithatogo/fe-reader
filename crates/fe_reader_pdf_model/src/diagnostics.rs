@@ -276,7 +276,7 @@ fn obj_to_string(obj: &Object) -> Option<String> {
 fn obj_to_f64(obj: &Object) -> Option<f64> {
     match obj {
         Object::Integer(i) => Some(*i as f64),
-        Object::Real(f) => Some(f64::from(*f)),
+        Object::Real(f) => Some(*f),
         _ => None,
     }
 }
