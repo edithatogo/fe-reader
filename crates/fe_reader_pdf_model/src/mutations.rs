@@ -445,7 +445,7 @@ pub fn apply_annotation_bytes(
             request
                 .rect
                 .iter()
-                .map(|&v| Object::Real(v as f32))
+                .map(|&v| Object::Real(v))
                 .collect(),
         ),
     );

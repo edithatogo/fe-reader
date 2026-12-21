@@ -1021,7 +1021,7 @@ fn page_media_box(document: &lopdf::Document, page_id: lopdf::ObjectId) -> PdfRe
     for (slot, obj) in nums.iter_mut().zip(arr.iter()) {
         match obj {
             lopdf::Object::Integer(v) => *slot = *v as f32,
-            lopdf::Object::Real(v) => *slot = *v,
+            lopdf::Object::Real(v) => *slot = *v as f32,
             _ => return default_box,
         }
     }
