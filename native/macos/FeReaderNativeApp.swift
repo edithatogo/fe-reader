@@ -1853,6 +1853,95 @@ final class AppState: ObservableObject {
         }
     }
 
+    func signCurrentPDFWithKeychain() {
+        guard let inputURL = document.fileURL else { return }
+        authenticateHighRiskIfRequired(reason: "Sign PDF with local Keychain certificate") { [weak self] in
+            guard let self else { return }
+            guard let (identity, signerName) = KeychainCmsSigner.firstIdentity() else {
+                self.statusText = "No signing identity found in Keychain"
+                return
+            }
+            let savePanel = NSSavePanel()
+            savePanel.allowedContentTypes = [.pdf]
+            savePanel.nameFieldStringValue = inputURL.deletingPathExtension().lastPathComponent + "-signed.pdf"
+            savePanel.title = "Save Keychain-Signed PDF Copy As"
+            guard savePanel.runModal() == .OK, let destURL = savePanel.url else { return }
+
+            let tempPrepared = FileManager.default.temporaryDirectory
+                .appendingPathComponent("fe-sig-prep-\(UUID().uuidString).pdf")
+            self.cliTitle = "Keychain PDF Sign"
+            self.cliOutput = "Preparing incremental /ByteRange signature…"
+
+            Task.detached {
+                defer { try? FileManager.default.removeItem(at: tempPrepared) }
+                guard let inputData = try? Data(contentsOf: inputURL) else {
+                    await MainActor.run {
+                        self.cliOutput = "Could not read input PDF for signing"
+                    }
+                    return
+                }
+                let inputSha256 = SHA256.hash(data: inputData).map { String(format: "%02x", $0) }.joined()
+                let preparePlanId = "macos-sign-prepare-\(UUID().uuidString)"
+                let prepRes = NativeCliAdapter.run(arguments: [
+                    "sign-prepare", inputURL.path,
+                    "--out", tempPrepared.path,
+                    "--signer", signerName,
+                    "--reason", "Signed locally via macOS Keychain",
+                    "--plan-id", preparePlanId,
+                    "--expected-sha256", inputSha256,
+                    "--approval-token", "macos-ui-approved",
+                    "--json"
+                ])
+                guard prepRes.exitCode == 0,
+                      let prepData = prepRes.stdout.data(using: .utf8),
+                      let envelope = try? JSONDecoder().decode(SignatureApplyEnvelope.self, from: prepData),
+                      let prep = envelope.prepared,
+                      let signedBytes = KeychainCmsSigner.decodeHex(prep.signed_data_hex) else {
+                    await MainActor.run {
+                        self.cliOutput = prepRes.stderr.isEmpty ? "sign-prepare failed" : prepRes.stderr
+                    }
+                    return
+                }
+                do {
+                    let cmsDer = try KeychainCmsSigner.signDetached(data: signedBytes, identity: identity)
+                    let cmsHex = cmsDer.map { String(format: "%02x", $0) }.joined()
+                    let brArg = prep.byte_range.map(String.init).joined(separator: ",")
+                    guard let preparedData = try? Data(contentsOf: tempPrepared) else {
+                        await MainActor.run {
+                            self.cliOutput = "Could not read prepared PDF for signature finalization"
+                        }
+                        return
+                    }
+                    let preparedSha256 = SHA256.hash(data: preparedData).map { String(format: "%02x", $0) }.joined()
+                    let finalizePlanId = "macos-sign-finalize-\(UUID().uuidString)"
+                    let finRes = NativeCliAdapter.run(arguments: [
+                        "sign-finalize", tempPrepared.path,
+                        "--out", destURL.path,
+                        "--byte-range", brArg,
+                        "--cms-hex", cmsHex,
+                        "--plan-id", finalizePlanId,
+                        "--expected-sha256", preparedSha256,
+                        "--approval-token", "macos-ui-approved",
+                        "--json"
+                    ])
+                    await MainActor.run {
+                        if finRes.exitCode == 0 {
+                            self.cliOutput = finRes.stdout
+                            self.openDocument(at: destURL)
+                            self.inspectSignatures()
+                            self.statusText = "Signed with \(signerName)"
+                        } else {
+                            self.cliOutput = finRes.stderr
+                        }
+                    }
+                } catch {
+                    await MainActor.run {
+                        self.cliOutput = "CMS signing failed: \(error.localizedDescription)"
+                    }
+                }
+            }
+        }
+    }
     private func runApprovedMutation(
         title: String,
         suggestedSuffix: String,
@@ -2467,7 +2556,11 @@ struct InspectorPanel: View {
                             .textSelection(.enabled)
                     }
                 }
-                Button("Keychain Signing IDs") { appState.probeKeychainSigningIdentities() }
+                HStack {
+                    Button("Keychain Signing IDs") { appState.probeKeychainSigningIdentities() }
+                    Button("Sign PDF…") { appState.signCurrentPDFWithKeychain() }
+                        .disabled(appState.document.phase != .open)
+                }
             }
 
             if let sec = appState.securityReport {
@@ -3370,6 +3463,15 @@ struct FeReaderShortcuts: AppShortcutsProvider {
     }
 }
 
+struct SignatureApplyEnvelope: Codable {
+    let prepared: PreparedSignatureOutput?
+}
+
+struct PreparedSignatureOutput: Codable {
+    let byte_range: [UInt64]
+    let signed_data_hex: String
+}
+
 enum KeychainCmsSigner {
     static func availableIdentityNames() -> [String] {
         let query: [String: Any] = [
@@ -3389,6 +3491,70 @@ enum KeychainCmsSigner {
             }
             return SecCertificateCopySubjectSummary(cert) as String?
         }
+    }
+
+    static func firstIdentity() -> (SecIdentity, String)? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassIdentity,
+            kSecMatchLimit as String: 1,
+            kSecReturnRef as String: true,
+        ]
+        var result: AnyObject?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let cf = result,
+              CFGetTypeID(cf) == SecIdentityGetTypeID() else {
+            return nil
+        }
+        let identity = unsafeBitCast(cf, to: SecIdentity.self)
+        var cert: SecCertificate?
+        let name: String
+        if SecIdentityCopyCertificate(identity, &cert) == errSecSuccess, let cert {
+            name = (SecCertificateCopySubjectSummary(cert) as String?) ?? "Keychain Signer"
+        } else {
+            name = "Keychain Signer"
+        }
+        return (identity, name)
+    }
+
+    static func signDetached(data: Data, identity: SecIdentity) throws -> Data {
+        var encoder: CMSEncoder?
+        let createStatus = CMSEncoderCreate(&encoder)
+        guard createStatus == errSecSuccess, let encoder else {
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(createStatus))
+        }
+        let addStatus = CMSEncoderAddSigners(encoder, identity)
+        guard addStatus == errSecSuccess else {
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(addStatus))
+        }
+        _ = CMSEncoderSetHasDetachedContent(encoder, true)
+        _ = CMSEncoderAddSignedAttributes(encoder, .attrSigningTime)
+        let updateStatus = data.withUnsafeBytes { buf -> OSStatus in
+            guard let base = buf.baseAddress else { return errSecParam }
+            return CMSEncoderUpdateContent(encoder, base, buf.count)
+        }
+        guard updateStatus == errSecSuccess else {
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(updateStatus))
+        }
+        var encoded: CFData?
+        let copyStatus = CMSEncoderCopyEncodedContent(encoder, &encoded)
+        guard copyStatus == errSecSuccess, let out = encoded as Data? else {
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(copyStatus))
+        }
+        return out
+    }
+
+    static func decodeHex(_ hex: String) -> Data? {
+        let chars = Array(hex.utf8)
+        guard chars.count % 2 == 0 else { return nil }
+        var data = Data(capacity: chars.count / 2)
+        var i = 0
+        while i < chars.count {
+            let pair = String(bytes: [chars[i], chars[i + 1]], encoding: .ascii) ?? ""
+            guard let byte = UInt8(pair, radix: 16) else { return nil }
+            data.append(byte)
+            i += 2
+        }
+        return data
     }
 }
 
