@@ -316,3 +316,23 @@ Evaluate an xtask-only maintained YAML parser replacement with typed `BudgetFile
 
 - [x] **Track: macOS Official Apple APIs & Searchable PDFs**
 *Link: [./archive/track-CD-apple-official-apis-macos/](./archive/track-CD-apple-official-apis-macos/)*
+
+---
+
+- [x] **Track: Frontier Apple Kits & Markdown Source Preview**
+*Link: [./archive/track-CE-frontier-apple-kits-macos/](./archive/track-CE-frontier-apple-kits-macos/)*
+
+---
+
+- [x] **Track: iOS & iPadOS Native App & Shared Apple Platform Parity**
+*Link: [./archive/track-CF-ios-ipados-native-parity/](./archive/track-CF-ios-ipados-native-parity/)*
+
+---
+
+- [ ] **Track: Apple Platform Framework, API & ABI Parity Remediation**
+*Link: [./tracks/track-CG-apple-platform-abi-parity-remediation/](./tracks/track-CG-apple-platform-abi-parity-remediation/)*
+
+## PR triage & remote sync track
+
+- [ ] **Track: PR Triage, Main Sync & Dependency Hygiene (2026-11-29)**
+*Link: [./tracks/pr_triage_and_main_sync_20261129/](./tracks/pr_triage_and_main_sync_20261129/)*

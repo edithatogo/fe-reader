@@ -1,21 +1,47 @@
 import AppIntents
 import AppKit
+#if canImport(BackgroundTasks)
+import BackgroundTasks
+#endif
+import CoreImage
 import CoreSpotlight
 import CryptoKit
+import CryptoTokenKit
 import Foundation
 #if canImport(FoundationModels)
 import FoundationModels
 #endif
+import ImageCaptureCore
+#if canImport(LinkSecurity)
+import LinkSecurity
+#endif
 import LocalAuthentication
 import Metal
+#if canImport(MetalFX)
+import MetalFX
+#endif
 import NaturalLanguage
+import Network
+#if canImport(PaperKit)
+import PaperKit
+#endif
 import PDFKit
 import QuickLookUI
 import Security
+#if canImport(SpatialPreview)
+import SpatialPreview
+#endif
+import Speech
 import SwiftUI
+#if canImport(TipKit)
+import TipKit
+#endif
 import Translation
 import UniformTypeIdentifiers
 import Vision
+#if canImport(VisionKit)
+import VisionKit
+#endif
 import WebKit
 
 // MARK: - Verification
@@ -165,6 +191,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         NSApp.registerServicesMenuSendTypes([], returnTypes: [.tiff, .png, .pdf])
+        #if canImport(TipKit)
+        if #available(macOS 14.0, *) {
+            try? Tips.configure()
+        }
+        #endif
     }
 
     @MainActor
@@ -423,7 +454,7 @@ final class AppState: ObservableObject {
     @Published var cliTitle: String = "Diagnostics"
     @Published var cliOutput: String = "Open a PDF to run local CLI inspection, accessibility audit, or plan-only workflows."
     @Published var statusText: String = "Ready"
-    @Published var cliAvailable: Bool = NativeCliAdapter.executableURL() != nil
+    @Published var cliAvailable: Bool = NativeCliAdapter.executableURL() != nil || InProcessAbiBridge.isAvailable()
     @Published var isDropTargeted: Bool = false
     @Published var annotationText: String = ""
     @Published var redactionTerm: String = ""
@@ -440,12 +471,29 @@ final class AppState: ObservableObject {
     @Published var saveInPlace: Bool = false
     @Published var requireBiometricForHighRisk: Bool = true
     @Published var detectedEntities: [String] = []
+    @Published var detectedBarcodes: [String] = []
     @Published var enableSpotlightIndexing: Bool = false
     @Published var aiSummaryText: String = ""
     @Published var aiQuestion: String = ""
     @Published var enableLocalAISummary: Bool = false
     @Published var showTranslationSheet: Bool = false
     @Published var showPencilKitMarkup: Bool = false
+    @Published var showPaperMarkup: Bool = false
+    @Published var paperMarkupReceipt: String = ""
+    @Published var showMarkdownPreview: Bool = false
+    @Published var markdownPreviewURL: URL?
+    @Published var markdownPreviewHTML: String = ""
+    @Published var discoveredScanners: [String] = []
+    @Published var showLiveTextSheet: Bool = false
+    @Published var liveTextPageImage: NSImage?
+    @Published var inspectedLinks: [(label: String, url: URL, requiresWarning: Bool)] = []
+    @Published var hardwareTokenSummary: String = "Not probed"
+    @Published var frontierKitSummary: String = ""
+    @Published var enableLocalPeerReview: Bool = false
+    @Published var receivedReviewPacketStatus: String = ""
+    private var scannerBrowser: ScannerBrowserCoordinator?
+    private var peerListener: NWListener?
+    private var backgroundScheduler: NSBackgroundActivityScheduler?
     @Published var inProcessAbiStatus: String = InProcessAbiBridge.probeSummary()
     @Published var metalDeviceName: String = MTLCreateSystemDefaultDevice()?.name ?? "Unavailable"
     @Published var inkStrokes: [[CGPoint]] = []
@@ -520,6 +568,7 @@ final class AppState: ObservableObject {
         standardsSummary = nil
         ocrText = ""
         detectedEntities = []
+        detectedBarcodes = []
         aiSummaryText = ""
         selectedSidebar = .reader
         statusText = "\(url.lastPathComponent) • \(pdf.pageCount) page\(pdf.pageCount == 1 ? "" : "s")"
@@ -551,7 +600,12 @@ final class AppState: ObservableObject {
         _ = provider.loadObject(ofClass: URL.self) { [weak self] url, _ in
             guard let url else { return }
             Task { @MainActor [weak self] in
-                self?.openDocument(at: url)
+                let ext = url.pathExtension.lowercased()
+                if ext == "md" || ext == "markdown" || ext == "mdown" {
+                    self?.openMarkdownPreview(at: url)
+                } else {
+                    self?.openDocument(at: url)
+                }
             }
         }
         return true
@@ -619,25 +673,23 @@ final class AppState: ObservableObject {
     }
 
     func inspectDocument() {
-        runCli(title: "Inspect", args: { path in ["inspect", path, "--json"] })
+        runReadOnlyCommand(title: "Inspect", command: .inspect)
     }
 
     func inspectMetadata() {
-        runCli(title: "Metadata", args: { path in ["metadata", path, "--json"] })
+        runReadOnlyCommand(title: "Metadata", command: .metadata)
     }
 
     func validateDocument() {
-        runCli(title: "Lab Validate", args: { path in ["lab", "inspect", path, "--json"] })
+        runReadOnlyCommand(title: "Lab Validate", command: .labInspect)
     }
 
     func auditAccessibility() {
-        runCli(title: "Accessibility", args: { path in ["accessibility", path, "--json"] })
+        runReadOnlyCommand(title: "Accessibility", command: .accessibility)
     }
 
     func planMetadataScrub() {
-        runCli(title: "Metadata Scrub (Plan-Only)", args: { path in
-            ["metadata-scrub", path, "--profile", "clean-share", "--plan-only", "--json"]
-        })
+        runReadOnlyCommand(title: "Metadata Scrub (Plan-Only)", command: .metadataScrubPlan)
     }
 
     func scanSecurityAndActiveContent() {
@@ -719,9 +771,15 @@ final class AppState: ObservableObject {
 
     func convertFileToPDF() {
         let openPanel = NSOpenPanel()
-        openPanel.allowedContentTypes = [.html, .plainText]
+        var allowed: [UTType] = [.html, .plainText, .rtf, .rtfd, .webArchive, .svg, .png, .jpeg, .heic, .tiff, .gif]
+        for ext in ["md", "markdown", "docx", "doc", "odt", "webp"] {
+            if let ut = UTType(filenameExtension: ext) {
+                allowed.append(ut)
+            }
+        }
+        openPanel.allowedContentTypes = allowed
         openPanel.allowsMultipleSelection = false
-        openPanel.title = "Select HTML, Markdown, or Text File to Convert to PDF"
+        openPanel.title = "Select Markdown, RTF, Word, HTML, or Image File to Convert to PDF"
         guard openPanel.runModal() == .OK, let sourceURL = openPanel.url else { return }
 
         let savePanel = NSSavePanel()
@@ -730,23 +788,72 @@ final class AppState: ObservableObject {
         savePanel.title = "Save Converted PDF As"
         guard savePanel.runModal() == .OK, let destURL = savePanel.url else { return }
 
-        let rawText = (try? String(contentsOf: sourceURL, encoding: .utf8)) ?? ""
         let ext = sourceURL.pathExtension.lowercased()
-        let html: String
-        if ext == "html" || ext == "htm" {
-            html = rawText
+        let imageExts: Set<String> = ["png", "jpg", "jpeg", "heic", "tiff", "tif", "webp", "gif", "bmp"]
+        if imageExts.contains(ext) {
+            convertImageToPDF(sourceURL: sourceURL, destURL: destURL)
+            return
+        }
+
+        let htmlToRender: String?
+        if ext == "html" || ext == "htm" || ext == "svg" {
+            exportWebFileToPDF(fileURL: sourceURL, htmlString: nil, destURL: destURL)
+            return
+        } else if ext == "md" || ext == "markdown" || ext == "mdown" {
+            let rawText = (try? String(contentsOf: sourceURL, encoding: .utf8)) ?? ""
+            htmlToRender = Self.renderMarkdownHTML(markdown: rawText, title: sourceURL.lastPathComponent)
+        } else if ["rtf", "rtfd", "doc", "docx", "odt", "webarchive"].contains(ext) {
+            if let attr = try? NSAttributedString(url: sourceURL, options: [:], documentAttributes: nil),
+               let htmlData = try? attr.data(
+                from: NSRange(location: 0, length: attr.length),
+                documentAttributes: [.documentType: NSAttributedString.DocumentType.html]
+               ),
+               let htmlStr = String(data: htmlData, encoding: .utf8) {
+                htmlToRender = htmlStr
+            } else {
+                statusText = "Could not parse \(sourceURL.lastPathComponent) via NSAttributedString"
+                return
+            }
         } else {
-            let escaped = rawText
-                .replacingOccurrences(of: "&", with: "&amp;")
-                .replacingOccurrences(of: "<", with: "&lt;")
-                .replacingOccurrences(of: ">", with: "&gt;")
-            html = """
+            let rawText = (try? String(contentsOf: sourceURL, encoding: .utf8)) ?? ""
+            let escaped = Self.escapeHTML(rawText)
+            htmlToRender = """
             <!doctype html><html><head><meta charset="utf-8">
             <style>body{font-family:-apple-system,sans-serif;margin:48px;line-height:1.5;font-size:13px;white-space:pre-wrap;}</style>
             </head><body>\(escaped)</body></html>
             """
         }
 
+        exportWebFileToPDF(fileURL: sourceURL, htmlString: htmlToRender, destURL: destURL)
+    }
+
+    private func convertImageToPDF(sourceURL: URL, destURL: URL) {
+        guard let image = NSImage(contentsOf: sourceURL) else {
+            statusText = "Failed to decode image \(sourceURL.lastPathComponent)"
+            return
+        }
+        let pdf = PDFDocument()
+        let bitmapReps = image.representations.compactMap { $0 as? NSBitmapImageRep }
+        if bitmapReps.count > 1 {
+            for (idx, rep) in bitmapReps.enumerated() {
+                let pageImage = NSImage(size: rep.size)
+                pageImage.addRepresentation(rep)
+                if let page = PDFPage(image: pageImage) {
+                    pdf.insert(page, at: idx)
+                }
+            }
+        } else if let page = PDFPage(image: image) {
+            pdf.insert(page, at: 0)
+        }
+        guard pdf.pageCount > 0, pdf.write(to: destURL) else {
+            statusText = "Failed to save image PDF: \(destURL.lastPathComponent)"
+            return
+        }
+        openDocument(at: destURL)
+        statusText = "Converted \(sourceURL.lastPathComponent) (\(pdf.pageCount) page\(pdf.pageCount == 1 ? "" : "s")) to PDF"
+    }
+
+    private func exportWebFileToPDF(fileURL sourceURL: URL, htmlString: String?, destURL: URL) {
         statusText = "Converting \(sourceURL.lastPathComponent) via WebKit…"
         let webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 612, height: 792))
         let delegate = WebKitPdfExporter { [weak self] result in
@@ -767,7 +874,155 @@ final class AppState: ObservableObject {
         }
         self.activeWebExporter = (webView, delegate)
         webView.navigationDelegate = delegate
-        webView.loadHTMLString(html, baseURL: sourceURL.deletingLastPathComponent())
+        if let htmlString {
+            webView.loadHTMLString(htmlString, baseURL: sourceURL.deletingLastPathComponent())
+        } else {
+            webView.loadFileURL(sourceURL, allowingReadAccessTo: sourceURL.deletingLastPathComponent())
+        }
+    }
+
+    func openMarkdownPreviewPicker() {
+        let panel = NSOpenPanel()
+        var types: [UTType] = [.plainText]
+        for ext in ["md", "markdown", "mdown"] {
+            if let ut = UTType(filenameExtension: ext) {
+                types.insert(ut, at: 0)
+            }
+        }
+        panel.allowedContentTypes = types
+        panel.allowsMultipleSelection = false
+        panel.title = "Preview Markdown File"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        openMarkdownPreview(at: url)
+    }
+
+    func openMarkdownPreview(at url: URL) {
+        guard let markdown = try? String(contentsOf: url, encoding: .utf8) else {
+            statusText = "Failed to read Markdown: \(url.lastPathComponent)"
+            return
+        }
+        markdownPreviewURL = url
+        markdownPreviewHTML = Self.renderMarkdownHTML(markdown: markdown, title: url.lastPathComponent)
+        showMarkdownPreview = true
+        statusText = "Previewing Markdown: \(url.lastPathComponent)"
+    }
+
+    func exportMarkdownPreviewToPDF() {
+        guard let sourceURL = markdownPreviewURL else { return }
+        let savePanel = NSSavePanel()
+        savePanel.allowedContentTypes = [.pdf]
+        savePanel.nameFieldStringValue = sourceURL.deletingPathExtension().lastPathComponent + ".pdf"
+        savePanel.title = "Export Markdown to PDF"
+        guard savePanel.runModal() == .OK, let destURL = savePanel.url else { return }
+        showMarkdownPreview = false
+        exportWebFileToPDF(fileURL: sourceURL, htmlString: markdownPreviewHTML, destURL: destURL)
+    }
+
+    private static func escapeHTML(_ text: String) -> String {
+        text
+            .replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+            .replacingOccurrences(of: "\"", with: "&quot;")
+    }
+
+    private static func renderMarkdownHTML(markdown: String, title: String) -> String {
+        let lines = markdown.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
+        var out: [String] = []
+        var inCodeBlock = false
+        var listTag: String? = nil
+
+        func closeList() {
+            if let tag = listTag {
+                out.append("</\(tag)>")
+                listTag = nil
+            }
+        }
+
+        func inlineHTML(_ text: String) -> String {
+            var result = escapeHTML(text)
+            for (pattern, template) in [
+                (#"`([^`]+)`"#, "<code>$1</code>"),
+                (#"\*\*([^*]+)\*\*"#, "<strong>$1</strong>"),
+                (#"\*([^*]+)\*"#, "<em>$1</em>"),
+                (#"\[([^\]]+)\]\((https?://[^)\s]+)\)"#, "<a href=\"$2\">$1</a>")
+            ] {
+                if let regex = try? NSRegularExpression(pattern: pattern) {
+                    let range = NSRange(result.startIndex..., in: result)
+                    result = regex.stringByReplacingMatches(in: result, range: range, withTemplate: template)
+                }
+            }
+            return result
+        }
+
+        for rawLine in lines {
+            let trimmed = rawLine.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("```") {
+                closeList()
+                out.append(inCodeBlock ? "</code></pre>" : "<pre><code>")
+                inCodeBlock.toggle()
+                continue
+            }
+            if inCodeBlock {
+                out.append(escapeHTML(rawLine))
+                continue
+            }
+            if trimmed.isEmpty {
+                closeList()
+                continue
+            }
+            if trimmed == "---" || trimmed == "***" || trimmed == "___" {
+                closeList()
+                out.append("<hr>")
+                continue
+            }
+            if let spaceIdx = trimmed.firstIndex(of: " "),
+               trimmed[..<spaceIdx].allSatisfy({ $0 == "#" }),
+               !trimmed[..<spaceIdx].isEmpty,
+               trimmed[..<spaceIdx].count <= 6 {
+                closeList()
+                let level = trimmed[..<spaceIdx].count
+                let heading = String(trimmed[trimmed.index(after: spaceIdx)...])
+                out.append("<h\(level)>\(inlineHTML(heading))</h\(level)>")
+                continue
+            }
+            if trimmed.hasPrefix("> ") {
+                closeList()
+                out.append("<blockquote><p>\(inlineHTML(String(trimmed.dropFirst(2))))</p></blockquote>")
+                continue
+            }
+            if trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") {
+                if listTag != "ul" {
+                    closeList()
+                    out.append("<ul>")
+                    listTag = "ul"
+                }
+                out.append("<li>\(inlineHTML(String(trimmed.dropFirst(2))))</li>")
+                continue
+            }
+            if let dotIdx = trimmed.firstIndex(of: "."),
+               !trimmed[..<dotIdx].isEmpty,
+               trimmed[..<dotIdx].allSatisfy(\.isNumber),
+               trimmed.index(after: dotIdx) < trimmed.endIndex,
+               trimmed[trimmed.index(after: dotIdx)] == " " {
+                if listTag != "ol" {
+                    closeList()
+                    out.append("<ol>")
+                    listTag = "ol"
+                }
+                out.append("<li>\(inlineHTML(String(trimmed[trimmed.index(dotIdx, offsetBy: 2)...])))</li>")
+                continue
+            }
+            closeList()
+            out.append("<p>\(inlineHTML(trimmed))</p>")
+        }
+        if inCodeBlock { out.append("</code></pre>") }
+        closeList()
+        return """
+        <!doctype html><html><head><meta charset="utf-8"><title>\(escapeHTML(title))</title>
+        <style>:root{color-scheme:light dark;}body{font-family:-apple-system,sans-serif;margin:36px auto;max-width:760px;padding:0 20px;line-height:1.6;font-size:14px;}pre{padding:12px;border-radius:8px;background:rgba(128,128,128,0.12);overflow-x:auto;}code{font-family:ui-monospace,Menlo,monospace;background:rgba(128,128,128,0.12);padding:1px 4px;border-radius:4px;}pre code{background:transparent;padding:0;}blockquote{border-left:3px solid rgba(128,128,128,0.45);margin:1em 0;padding:2px 14px;opacity:0.85;}</style>
+        </head><body>\(out.joined(separator: "\n"))</body></html>
+        """
     }
 
     var activeWebExporter: (WKWebView, WebKitPdfExporter)?
@@ -944,6 +1199,76 @@ final class AppState: ObservableObject {
         }
     }
 
+    func commitPaperMarkup(markupData: Data, bounds: CGRect, callout: String) {
+        guard let url = document.fileURL else { return }
+        let plan: MarkupPatchPlan
+        do {
+            plan = try MarkupPatchPlan.draft(
+                documentPath: url.path,
+                pageIndex: document.currentPageIndex,
+                rect: MarkupRect(
+                    x1: Double(bounds.minX),
+                    y1: Double(bounds.minY),
+                    x2: Double(bounds.maxX),
+                    y2: Double(bounds.maxY)
+                ),
+                contents: callout,
+                markupData: markupData
+            )
+        } catch {
+            statusText = "PaperKit plan rejected: \(error)"
+            return
+        }
+
+        let alert = NSAlert()
+        alert.messageText = "Commit PaperKit Markup?"
+        alert.informativeText = """
+        Plan \(plan.planId)
+        The markup is reviewed before apply. A new PDF copy is created and an audit receipt is \
+        verified before the result is opened.
+        """
+        alert.addButton(withTitle: "Commit Plan")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+        let outputURL = url.deletingLastPathComponent()
+            .appendingPathComponent("\(url.deletingPathExtension().lastPathComponent)-markup-\(Int(Date().timeIntervalSince1970)).pdf")
+        cliTitle = "PaperKit Markup"
+        cliOutput = "Applying approved plan \(plan.planId)…"
+        statusText = "Applying PaperKit markup through PatchPlan -> Apply -> Verify -> AuditReceipt…"
+        Task.detached {
+            do {
+                let commit = try MarkupCommitCoordinator.commit(
+                    plan: plan,
+                    outputPath: outputURL.path,
+                    approvalToken: plan.planId,
+                    markupData: markupData,
+                    runner: { arguments in
+                        let result = NativeCliAdapter.run(arguments: arguments)
+                        return MarkupCommandResult(
+                            exitCode: result.exitCode,
+                            stdout: result.stdout,
+                            stderr: result.stderr
+                        )
+                    }
+                )
+                await MainActor.run { [weak self] in
+                    guard let self else { return }
+                    self.paperMarkupReceipt = commit.receipt.receiptId
+                    self.cliOutput = commit.stdout
+                    self.openDocument(at: outputURL)
+                    self.statusText = "PaperKit markup verified • receipt \(commit.receipt.receiptId)"
+                }
+            } catch {
+                await MainActor.run { [weak self] in
+                    guard let self else { return }
+                    self.cliOutput = "PaperKit commit failed: \(error)"
+                    self.statusText = "PaperKit markup was not applied"
+                }
+            }
+        }
+    }
+
     func optimizeCurrentPDF() {
         runApprovedMutation(
             title: "Optimize PDF",
@@ -1044,9 +1369,326 @@ final class AppState: ObservableObject {
         }
     }
 
-    func previewInQuickLook() {
-        guard let url = document.fileURL else { return }
-        QuickLookCoordinator.shared.preview(url: url)
+    func previewInQuickLook(url: URL? = nil) {
+        guard let targetURL = url ?? document.fileURL else { return }
+        QuickLookCoordinator.shared.preview(url: targetURL)
+    }
+
+    func scanBarcodesOnCurrentPage() {
+        guard let pdf = document.pdfDocument,
+              let page = pdf.page(at: document.currentPageIndex) else {
+            detectedBarcodes = []
+            statusText = "Open a PDF to scan barcodes"
+            return
+        }
+        let thumb = page.thumbnail(of: CGSize(width: 1400, height: 1800), for: .mediaBox)
+        guard let cgImage = thumb.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+            statusText = "Failed to rasterize page for barcode scan"
+            return
+        }
+        statusText = "Scanning barcodes via Vision…"
+        Task.detached(priority: .userInitiated) {
+            let request = VNDetectBarcodesRequest()
+            let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
+            do {
+                try handler.perform([request])
+                let payloads = (request.results ?? []).compactMap { obs -> String? in
+                    guard let value = obs.payloadStringValue, !value.isEmpty else { return nil }
+                    return "[\(obs.symbology.rawValue)] \(value)"
+                }
+                await MainActor.run { [weak self] in
+                    self?.detectedBarcodes = payloads
+                    self?.statusText = payloads.isEmpty
+                        ? "Vision found 0 barcodes on current page"
+                        : "Vision found \(payloads.count) barcode(s)"
+                }
+            } catch {
+                await MainActor.run { [weak self] in
+                    self?.statusText = "Barcode scan failed: \(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    func deskewScanImageToPDF() {
+        let openPanel = NSOpenPanel()
+        openPanel.allowedContentTypes = [.png, .jpeg, .heic, .tiff]
+        openPanel.allowsMultipleSelection = false
+        openPanel.title = "Select Photographed Document or Receipt to Deskew → PDF"
+        guard openPanel.runModal() == .OK, let sourceURL = openPanel.url else { return }
+
+        let savePanel = NSSavePanel()
+        savePanel.allowedContentTypes = [.pdf]
+        savePanel.nameFieldStringValue = sourceURL.deletingPathExtension().lastPathComponent + "-deskewed.pdf"
+        savePanel.title = "Save Deskewed PDF As"
+        guard savePanel.runModal() == .OK, let destURL = savePanel.url else { return }
+
+        guard let ciInput = CIImage(contentsOf: sourceURL) else {
+            statusText = "Failed to load image for deskew"
+            return
+        }
+        statusText = "Detecting document edges via Vision…"
+        Task.detached(priority: .userInitiated) {
+            let request = VNDetectDocumentSegmentationRequest()
+            let handler = VNImageRequestHandler(ciImage: ciInput, options: [:])
+            var outputCI = ciInput
+            var corrected = false
+            do {
+                try handler.perform([request])
+                if let obs = request.results?.first {
+                    let extent = ciInput.extent
+                    func pt(_ p: CGPoint) -> CIVector {
+                        CIVector(x: extent.origin.x + p.x * extent.width, y: extent.origin.y + p.y * extent.height)
+                    }
+                    if let filter = CIFilter(name: "CIPerspectiveCorrection") {
+                        filter.setValue(ciInput, forKey: kCIInputImageKey)
+                        filter.setValue(pt(obs.topLeft), forKey: "inputTopLeft")
+                        filter.setValue(pt(obs.topRight), forKey: "inputTopRight")
+                        filter.setValue(pt(obs.bottomRight), forKey: "inputBottomRight")
+                        filter.setValue(pt(obs.bottomLeft), forKey: "inputBottomLeft")
+                        if let result = filter.outputImage {
+                            outputCI = result
+                            corrected = true
+                        }
+                    }
+                }
+            } catch {
+                // Fall back to uncropped image if segmentation fails.
+            }
+
+            let context = CIContext()
+            let finalCG = context.createCGImage(outputCI, from: outputCI.extent)
+            let didCorrect = corrected
+            let saved = await MainActor.run { () -> Bool in
+                guard let cgOut = finalCG else {
+                    return false
+                }
+                let nsImg = NSImage(cgImage: cgOut, size: NSSize(width: cgOut.width, height: cgOut.height))
+                let pdf = PDFDocument()
+                guard let page = PDFPage(image: nsImg) else { return false }
+                pdf.insert(page, at: 0)
+                guard pdf.write(to: destURL) else { return false }
+                self.openDocument(at: destURL)
+                self.statusText = didCorrect
+                    ? "Deskewed & saved \(destURL.lastPathComponent)"
+                    : "Saved \(destURL.lastPathComponent) (no document quad detected)"
+                return true
+            }
+            if !saved {
+                await MainActor.run { [weak self] in
+                    self?.statusText = "Failed to save deskewed PDF"
+                }
+            }
+        }
+    }
+
+    func analyzeCurrentPageLiveText() {
+        guard let pdf = document.pdfDocument,
+              let page = pdf.page(at: document.currentPageIndex) else {
+            statusText = "Open a PDF to use VisionKit Live Text"
+            return
+        }
+        liveTextPageImage = page.thumbnail(of: CGSize(width: 1400, height: 1800), for: .mediaBox)
+        showLiveTextSheet = true
+        statusText = "Opened VisionKit Live Text preview"
+    }
+
+    func discoverScanners() {
+        if scannerBrowser == nil {
+            scannerBrowser = ScannerBrowserCoordinator(
+                onUpdate: { [weak self] names in
+                    Task { @MainActor [weak self] in
+                        self?.discoveredScanners = names
+                        self?.statusText = names.isEmpty
+                            ? "ImageCaptureCore: scanning for USB/network scanners…"
+                            : "ImageCaptureCore found \(names.count) scanner(s)"
+                    }
+                },
+                onScanFile: { [weak self] scannedURL in
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        if scannedURL.pathExtension.lowercased() == "pdf" {
+                            self.openDocument(at: scannedURL)
+                        } else {
+                            let destURL = FileManager.default.temporaryDirectory
+                                .appendingPathComponent(scannedURL.deletingPathExtension().lastPathComponent + "-scan.pdf")
+                            self.convertImageToPDF(sourceURL: scannedURL, destURL: destURL)
+                        }
+                    }
+                },
+                onStatus: { [weak self] msg in
+                    Task { @MainActor [weak self] in
+                        self?.statusText = msg
+                    }
+                }
+            )
+        }
+        scannerBrowser?.start()
+    }
+
+    func scanFromScanner(named name: String) {
+        scannerBrowser?.requestScan(deviceName: name)
+    }
+
+    func inspectExternalLinksOnCurrentPage() {
+        guard let pdf = document.pdfDocument,
+              let page = pdf.page(at: document.currentPageIndex) else {
+            inspectedLinks = []
+            statusText = "Open a PDF to inspect external links"
+            return
+        }
+        var results: [(label: String, url: URL, requiresWarning: Bool)] = []
+        for annotation in page.annotations {
+            if let urlAction = annotation.action as? PDFActionURL, let url = urlAction.url {
+                let raw = url.absoluteString
+                let scheme = url.scheme?.lowercased() ?? ""
+                let host = url.host?.lowercased() ?? ""
+                let isIPv4 = host.split(separator: ".").count == 4 && host.split(separator: ".").allSatisfy { Int($0).map { (0...255).contains($0) } ?? false }
+                let risk: String
+                let warn: Bool
+                if scheme == "https" && !host.isEmpty && !host.contains("xn--") && !isIPv4 {
+                    risk = "SAFE"
+                    warn = false
+                } else if scheme == "http" {
+                    risk = "CAUTION (cleartext HTTP)"
+                    warn = true
+                } else {
+                    risk = "WARNING (suspicious scheme/host)"
+                    warn = true
+                }
+                results.append((label: "[\(risk)] \(raw)", url: url, requiresWarning: warn))
+            }
+        }
+        inspectedLinks = results
+        statusText = results.isEmpty
+            ? "No external URL annotations on current page"
+            : "Inspected \(results.count) external link(s)"
+    }
+
+    func openCheckedExternalLink(_ item: (label: String, url: URL, requiresWarning: Bool)) {
+        if item.requiresWarning {
+            let alert = NSAlert()
+            alert.messageText = "External Link Security Check"
+            alert.informativeText = "This PDF link may be unsafe (\(item.label)). Open in default browser?"
+            alert.alertStyle = .warning
+            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: "Open Anyway")
+            guard alert.runModal() == .alertSecondButtonReturn else {
+                statusText = "Blocked external link: \(item.url.absoluteString)"
+                return
+            }
+        }
+        NSWorkspace.shared.open(item.url)
+        statusText = "Opened external link: \(item.url.absoluteString)"
+    }
+
+    func probeHardwareTokens() {
+        let watcher = TKTokenWatcher()
+        let tokens = watcher.tokenIDs
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassIdentity,
+            kSecReturnAttributes as String: true,
+            kSecMatchLimit as String: kSecMatchLimitAll
+        ]
+        var rawResult: CFTypeRef?
+        var hardwareIdentityCount = 0
+        if SecItemCopyMatching(query as CFDictionary, &rawResult) == errSecSuccess,
+           let items = rawResult as? [[String: Any]] {
+            hardwareIdentityCount = items.filter { ($0[kSecAttrTokenID as String] as? String) != nil }.count
+        }
+        hardwareTokenSummary = tokens.isEmpty && hardwareIdentityCount == 0
+            ? "0 hardware tokens (PIV/smartcard) connected"
+            : "\(tokens.count) token(s), \(hardwareIdentityCount) hardware identity(ies)"
+        statusText = "CryptoTokenKit: \(hardwareTokenSummary)"
+    }
+
+    func scheduleBackgroundMaintenance() {
+        let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+        let thermal = ProcessInfo.processInfo.thermalState
+        if lowPower || thermal == .serious || thermal == .critical {
+            statusText = "Deferred background maintenance (Low Power: \(lowPower), thermal: \(thermal.rawValue))"
+            return
+        }
+        backgroundScheduler?.invalidate()
+        let scheduler = NSBackgroundActivityScheduler(identifier: "com.edithatogo.fe-reader.offline-maintenance")
+        scheduler.repeats = false
+        scheduler.qualityOfService = .utility
+        scheduler.schedule { [weak self] completion in
+            let deferred = ProcessInfo.processInfo.isLowPowerModeEnabled
+                || ProcessInfo.processInfo.thermalState == .serious
+                || ProcessInfo.processInfo.thermalState == .critical
+            Task { @MainActor [weak self] in
+                self?.statusText = deferred
+                    ? "NSBackgroundActivityScheduler deferred maintenance"
+                    : "NSBackgroundActivityScheduler ran local maintenance check"
+            }
+            completion(deferred ? .deferred : .finished)
+        }
+        backgroundScheduler = scheduler
+        statusText = "Scheduled NSBackgroundActivityScheduler (utility QoS, thermal nominal)"
+    }
+
+    func toggleLocalPeerReview(enabled: Bool) {
+        peerListener?.cancel()
+        peerListener = nil
+        if enabled {
+            do {
+                let listener = try NWListener(using: .tcp)
+                let serviceName = Host.current().localizedName ?? "Fe Reader Mac"
+                listener.service = NWListener.Service(name: serviceName, type: "_fe-reader-rev._tcp")
+                listener.newConnectionHandler = { [weak self] connection in
+                    connection.start(queue: .main)
+                    connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, _, _ in
+                        if let data,
+                           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                           let docName = obj["documentName"] as? String {
+                            let pages = obj["pageCount"] as? Int ?? 0
+                            Task { @MainActor [weak self] in
+                                self?.receivedReviewPacketStatus = "Received review packet: \(docName) (\(pages)p)"
+                                self?.statusText = "Network: received review packet for \(docName)"
+                            }
+                        }
+                        connection.cancel()
+                    }
+                }
+                listener.start(queue: .main)
+                peerListener = listener
+                statusText = "Network Bonjour: advertising local review session"
+            } catch {
+                enableLocalPeerReview = false
+                statusText = "Network peer review failed: \(error.localizedDescription)"
+            }
+        } else {
+            statusText = "Network Bonjour: local peer review stopped"
+        }
+    }
+
+    func probeFrontierCapabilities() {
+        var caps: [String] = []
+        let speechOK = SFSpeechRecognizer()?.isAvailable ?? false
+        caps.append("Speech:\(speechOK ? "ready" : "unavailable")")
+        #if canImport(MetalFX)
+        caps.append("MetalFX:linked")
+        #else
+        caps.append("MetalFX:unavailable")
+        #endif
+        #if canImport(PaperKit)
+        caps.append("PaperKit:linked")
+        #else
+        caps.append("PaperKit:unavailable")
+        #endif
+        #if canImport(LinkSecurity)
+        caps.append("LinkSecurity:linked")
+        #else
+        caps.append("LinkSecurity:local-fallback")
+        #endif
+        #if canImport(SpatialPreview)
+        caps.append("SpatialPreview:linked")
+        #else
+        caps.append("SpatialPreview:unavailable")
+        #endif
+        frontierKitSummary = caps.joined(separator: " • ")
+        statusText = "Probed macOS frontier kit capabilities"
     }
 
     func ensureReceiptKeyInKeychain() {
@@ -1232,17 +1874,28 @@ final class AppState: ObservableObject {
 
             Task.detached {
                 defer { try? FileManager.default.removeItem(at: tempPrepared) }
+                guard let inputData = try? Data(contentsOf: inputURL) else {
+                    await MainActor.run {
+                        self.cliOutput = "Could not read input PDF for signing"
+                    }
+                    return
+                }
+                let inputSha256 = SHA256.hash(data: inputData).map { String(format: "%02x", $0) }.joined()
+                let preparePlanId = "macos-sign-prepare-\(UUID().uuidString)"
                 let prepRes = NativeCliAdapter.run(arguments: [
                     "sign-prepare", inputURL.path,
                     "--out", tempPrepared.path,
                     "--signer", signerName,
                     "--reason", "Signed locally via macOS Keychain",
+                    "--plan-id", preparePlanId,
+                    "--expected-sha256", inputSha256,
                     "--approval-token", "macos-ui-approved",
                     "--json"
                 ])
                 guard prepRes.exitCode == 0,
                       let prepData = prepRes.stdout.data(using: .utf8),
-                      let prep = try? JSONDecoder().decode(PreparedSignatureOutput.self, from: prepData),
+                      let envelope = try? JSONDecoder().decode(SignatureApplyEnvelope.self, from: prepData),
+                      let prep = envelope.prepared,
                       let signedBytes = KeychainCmsSigner.decodeHex(prep.signed_data_hex) else {
                     await MainActor.run {
                         self.cliOutput = prepRes.stderr.isEmpty ? "sign-prepare failed" : prepRes.stderr
@@ -1253,11 +1906,21 @@ final class AppState: ObservableObject {
                     let cmsDer = try KeychainCmsSigner.signDetached(data: signedBytes, identity: identity)
                     let cmsHex = cmsDer.map { String(format: "%02x", $0) }.joined()
                     let brArg = prep.byte_range.map(String.init).joined(separator: ",")
+                    guard let preparedData = try? Data(contentsOf: tempPrepared) else {
+                        await MainActor.run {
+                            self.cliOutput = "Could not read prepared PDF for signature finalization"
+                        }
+                        return
+                    }
+                    let preparedSha256 = SHA256.hash(data: preparedData).map { String(format: "%02x", $0) }.joined()
+                    let finalizePlanId = "macos-sign-finalize-\(UUID().uuidString)"
                     let finRes = NativeCliAdapter.run(arguments: [
                         "sign-finalize", tempPrepared.path,
                         "--out", destURL.path,
                         "--byte-range", brArg,
                         "--cms-hex", cmsHex,
+                        "--plan-id", finalizePlanId,
+                        "--expected-sha256", preparedSha256,
                         "--approval-token", "macos-ui-approved",
                         "--json"
                     ])
@@ -1279,7 +1942,6 @@ final class AppState: ObservableObject {
             }
         }
     }
-
     private func runApprovedMutation(
         title: String,
         suggestedSuffix: String,
@@ -1339,6 +2001,32 @@ final class AppState: ObservableObject {
                     }
                     self.cliOutput = result.stderr.isEmpty ? "Exit \(result.exitCode)" : result.stderr
                 }
+            }
+        }
+    }
+
+    private func runReadOnlyCommand(title: String, command: InProcessAbiBridge.ReadOnlyCommand) {
+        guard let path = document.fileURL?.path else { return }
+        cliTitle = title
+        cliOutput = "Running \(title.lowercased())…"
+        Task.detached {
+            if let result = InProcessAbiBridge.runReadOnly(command, path: path) {
+                await MainActor.run { [weak self] in
+                    guard let self else { return }
+                    self.cliOutput = result.status == 0
+                        ? result.stdout
+                        : (result.stderr.isEmpty ? "Exit \(result.status)" : result.stderr)
+                    self.statusText = "\(title) completed in-process"
+                }
+                return
+            }
+            let result = NativeCliAdapter.run(arguments: command.legacyArguments(path: path))
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.cliOutput = result.exitCode == 0
+                    ? result.stdout
+                    : (result.stderr.isEmpty ? "Exit \(result.exitCode)" : result.stderr)
+                self.statusText = "\(title) completed via CLI fallback"
             }
         }
     }
@@ -1626,10 +2314,11 @@ struct InspectorPanel: View {
             if !appState.document.searchResults.isEmpty {
                 Section("Search Matches (\(appState.document.searchResults.count))") {
                     ForEach(Array(appState.document.searchResults.prefix(25).enumerated()), id: \.offset) { idx, sel in
+                        let matchText: String = sel.string ?? ""
                         Button {
                             appState.jump(to: sel)
                         } label: {
-                            Text("Match \(idx + 1): \(sel.string ?? "")")
+                            Text("Match \(idx + 1): \(matchText)")
                                 .lineLimit(1)
                         }
                         .buttonStyle(.plain)
@@ -1693,26 +2382,83 @@ struct InspectorPanel: View {
             }
 
             Section("macOS Vision OCR & Conversion") {
-                HStack {
-                    Button("OCR Current Page") { appState.recognizeTextOnCurrentPage() }
-                        .disabled(appState.document.phase != .open)
-                    Button("Make Searchable PDF…") { appState.makeSearchablePDF() }
-                        .disabled(appState.document.phase != .open)
-                    Button("Translate…") { appState.showTranslationSheet = true }
-                        .disabled(appState.document.phase != .open && appState.ocrText.isEmpty)
-                    Button("HTML/Text → PDF…") { appState.convertFileToPDF() }
+                #if canImport(TipKit)
+                if #available(macOS 14.0, *) {
+                    TipView(MarkdownAndDeskewTip())
                 }
-                .translationPresentation(
-                    isPresented: $appState.showTranslationSheet,
-                    text: appState.ocrText.isEmpty
-                        ? (appState.document.pdfDocument?.page(at: appState.document.currentPageIndex)?.string ?? "")
-                        : appState.ocrText
-                )
+                #endif
+                if #available(macOS 14.4, *) {
+                    HStack {
+                        Button("OCR Current Page") { appState.recognizeTextOnCurrentPage() }
+                            .disabled(appState.document.phase != .open)
+                        Button("Make Searchable PDF…") { appState.makeSearchablePDF() }
+                            .disabled(appState.document.phase != .open)
+                        Button("Translate…") { appState.showTranslationSheet = true }
+                            .disabled(appState.document.phase != .open && appState.ocrText.isEmpty)
+                    }
+                    .translationPresentation(
+                        isPresented: $appState.showTranslationSheet,
+                        text: appState.ocrText.isEmpty
+                            ? (appState.document.pdfDocument?.page(at: appState.document.currentPageIndex)?.string ?? "")
+                            : appState.ocrText
+                    )
+                } else {
+                    HStack {
+                        Button("OCR Current Page") { appState.recognizeTextOnCurrentPage() }
+                            .disabled(appState.document.phase != .open)
+                        Button("Make Searchable PDF…") { appState.makeSearchablePDF() }
+                            .disabled(appState.document.phase != .open)
+                    }
+                }
+                HStack {
+                    Button("Import → PDF…") { appState.convertFileToPDF() }
+                        .accessibilityIdentifier("fe.reader.importToPdf")
+                    Button("Deskew Scan…") { appState.deskewScanImageToPDF() }
+                        .accessibilityIdentifier("fe.reader.deskewScan")
+                    Button("Markdown…") { appState.openMarkdownPreviewPicker() }
+                        .accessibilityIdentifier("fe.reader.markdownPreview")
+                        .sheet(isPresented: $appState.showMarkdownPreview) {
+                            MarkdownPreviewSheet(appState: appState)
+                        }
+                }
+                HStack {
+                    Button("Barcodes") { appState.scanBarcodesOnCurrentPage() }
+                        .disabled(appState.document.phase != .open)
+                    Button("Live Text") { appState.analyzeCurrentPageLiveText() }
+                        .disabled(appState.document.phase != .open)
+                        .sheet(isPresented: $appState.showLiveTextSheet) {
+                            LiveTextPreviewSheet(appState: appState)
+                        }
+                    Button("Scanners") { appState.discoverScanners() }
+                        .accessibilityIdentifier("fe.reader.discoverScanners")
+                }
+                if !appState.discoveredScanners.isEmpty {
+                    ForEach(appState.discoveredScanners, id: \.self) { name in
+                        Button("Scan from \(name)") {
+                            appState.scanFromScanner(named: name)
+                        }
+                        .font(.caption)
+                        .buttonStyle(.link)
+                    }
+                }
                 Button("PencilKit Markup…") { appState.showPencilKitMarkup = true }
                     .disabled(appState.document.phase != .open)
                     .sheet(isPresented: $appState.showPencilKitMarkup) {
                         PencilKitMarkupSheet(isPresented: $appState.showPencilKitMarkup)
                     }
+                #if canImport(PaperKit)
+                if #available(macOS 26.0, *) {
+                    Button("PaperKit Vector Markup…") { appState.showPaperMarkup = true }
+                        .disabled(appState.document.phase != .open)
+                        .accessibilityIdentifier("fe.reader.paperkit.open")
+                        .sheet(isPresented: $appState.showPaperMarkup) {
+                            PaperMarkupEditorSheet(
+                                appState: appState,
+                                isPresented: $appState.showPaperMarkup
+                            )
+                        }
+                }
+                #endif
                 if !appState.ocrText.isEmpty {
                     ScrollView {
                         Text(appState.ocrText)
@@ -1738,6 +2484,52 @@ struct InspectorPanel: View {
                     Button("Quick Look") { appState.previewInQuickLook() }
                         .disabled(appState.document.phase != .open)
                     Button("Keychain Key") { appState.ensureReceiptKeyInKeychain() }
+                }
+                HStack {
+                    Button("Inspect Links") { appState.inspectExternalLinksOnCurrentPage() }
+                        .disabled(appState.document.phase != .open)
+                        .accessibilityIdentifier("fe.reader.inspectLinks")
+                    Button("Tokens (PIV)") { appState.probeHardwareTokens() }
+                        .accessibilityIdentifier("fe.reader.probeTokens")
+                    Button("Bg Budget") { appState.scheduleBackgroundMaintenance() }
+                        .accessibilityIdentifier("fe.reader.bgBudget")
+                }
+                if !appState.inspectedLinks.isEmpty {
+                    ForEach(Array(appState.inspectedLinks.prefix(8).enumerated()), id: \.offset) { _, link in
+                        Button(link.label) {
+                            appState.openCheckedExternalLink(link)
+                        }
+                        .font(.caption)
+                        .buttonStyle(.link)
+                    }
+                }
+                Text("Tokens: \(appState.hardwareTokenSummary)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Toggle("Opt-in Local Peer Review (Network)", isOn: $appState.enableLocalPeerReview)
+                    .font(.caption)
+                    .onChange(of: appState.enableLocalPeerReview) { _, enabled in
+                        appState.toggleLocalPeerReview(enabled: enabled)
+                    }
+                if !appState.receivedReviewPacketStatus.isEmpty {
+                    Text(appState.receivedReviewPacketStatus)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                HStack {
+                    Button("Probe Frontier Kits") { appState.probeFrontierCapabilities() }
+                }
+                if !appState.frontierKitSummary.isEmpty {
+                    Text(appState.frontierKitSummary)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if !appState.detectedBarcodes.isEmpty {
+                    ForEach(appState.detectedBarcodes.prefix(10), id: \.self) { code in
+                        Text("Barcode: \(code)")
+                            .font(.caption)
+                            .textSelection(.enabled)
+                    }
                 }
                 if !appState.detectedEntities.isEmpty {
                     ForEach(appState.detectedEntities.prefix(10), id: \.self) { entity in
@@ -2063,15 +2855,61 @@ enum KeychainSigningKeyStore {
 
 enum InProcessAbiBridge {
     private typealias VersionFn = @convention(c) () -> UInt32
+    private typealias PathJsonFn = @convention(c) (
+        UnsafePointer<CChar>?,
+        UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?
+    ) -> Int32
+    private typealias ScrubJsonFn = @convention(c) (
+        UnsafePointer<CChar>?,
+        UnsafePointer<CChar>?,
+        UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?
+    ) -> Int32
+    private typealias StringFreeFn = @convention(c) (UnsafeMutablePointer<CChar>?) -> Void
 
-    static func probeSummary() -> String {
-        let candidates: [String] = [
+    enum ReadOnlyCommand: String {
+        case inspect
+        case metadata
+        case labInspect = "lab-inspect"
+        case accessibility
+        case metadataScrubPlan = "metadata-scrub-plan"
+
+        var symbolName: String {
+            switch self {
+            case .inspect: "fe_reader_c_abi_inspect_json"
+            case .metadata: "fe_reader_c_abi_metadata_json"
+            case .labInspect: "fe_reader_c_abi_lab_inspect_json"
+            case .accessibility: "fe_reader_c_abi_accessibility_json"
+            case .metadataScrubPlan: "fe_reader_c_abi_metadata_scrub_plan_json"
+            }
+        }
+
+        func legacyArguments(path: String, profile: String = "clean-share") -> [String] {
+            switch self {
+            case .inspect: ["inspect", path, "--json"]
+            case .metadata: ["metadata", path, "--json"]
+            case .labInspect: ["lab", "inspect", path, "--json"]
+            case .accessibility: ["accessibility", path, "--json"]
+            case .metadataScrubPlan: ["metadata-scrub", path, "--profile", profile, "--plan-only", "--json"]
+            }
+        }
+    }
+
+    struct ReadOnlyResult {
+        let status: Int32
+        let stdout: String
+        let stderr: String
+    }
+
+    private static var candidateLibraries: [String] {
+        [
             Bundle.main.path(forResource: "libfe_reader_c_abi", ofType: "dylib"),
             FileManager.default.currentDirectoryPath + "/target/debug/libfe_reader_c_abi.dylib",
             FileManager.default.currentDirectoryPath + "/target/release/libfe_reader_c_abi.dylib",
         ].compactMap { $0 }
+    }
 
-        for path in candidates where FileManager.default.fileExists(atPath: path) {
+    static func probeSummary() -> String {
+        for path in candidateLibraries where FileManager.default.fileExists(atPath: path) {
             guard let handle = dlopen(path, RTLD_NOW) else { continue }
             defer { dlclose(handle) }
             if let sym = dlsym(handle, "fe_reader_c_abi_version_major"),
@@ -2083,7 +2921,401 @@ enum InProcessAbiBridge {
         }
         return "CLI fallback (dylib not built)"
     }
+
+    static func isAvailable() -> Bool {
+        for path in candidateLibraries where FileManager.default.fileExists(atPath: path) {
+            guard let handle = dlopen(path, RTLD_NOW) else { continue }
+            defer { dlclose(handle) }
+            if dlsym(handle, "fe_reader_c_abi_inspect_json") != nil {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// Runs a read-only or plan-only command through `fe_reader_c_abi`.
+    /// Returns nil when the dylib is unavailable so callers can fall back to the bundled CLI.
+    static func runReadOnly(
+        _ command: ReadOnlyCommand,
+        path: String,
+        profile: String = "clean-share"
+    ) -> ReadOnlyResult? {
+        for libraryPath in candidateLibraries where FileManager.default.fileExists(atPath: libraryPath) {
+            guard let handle = dlopen(libraryPath, RTLD_NOW) else { continue }
+            defer { dlclose(handle) }
+            guard let symbol = dlsym(handle, command.symbolName),
+                  let freeSymbol = dlsym(handle, "fe_reader_c_abi_string_free") else {
+                continue
+            }
+            let freeString = unsafeBitCast(freeSymbol, to: StringFreeFn.self)
+            let out = UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>.allocate(capacity: 1)
+            out.initialize(to: nil)
+            defer {
+                out.deinitialize(count: 1)
+                out.deallocate()
+            }
+
+            let status: Int32
+            switch command {
+            case .metadataScrubPlan:
+                let function = unsafeBitCast(symbol, to: ScrubJsonFn.self)
+                status = path.withCString { pathPtr in
+                    profile.withCString { profilePtr in
+                        function(pathPtr, profilePtr, out)
+                    }
+                }
+            default:
+                let function = unsafeBitCast(symbol, to: PathJsonFn.self)
+                status = path.withCString { pathPtr in
+                    function(pathPtr, out)
+                }
+            }
+
+            let text: String
+            if let raw = out.pointee {
+                text = String(cString: raw)
+                freeString(raw)
+            } else {
+                text = ""
+            }
+            return ReadOnlyResult(
+                status: status,
+                stdout: status == 0 ? text : "",
+                stderr: status == 0 ? "" : text
+            )
+        }
+        return nil
+    }
 }
+
+final class ScannerBrowserCoordinator: NSObject, ICDeviceBrowserDelegate, ICScannerDeviceDelegate {
+    private let browser = ICDeviceBrowser()
+    private let onUpdate: ([String]) -> Void
+    private let onScanFile: (URL) -> Void
+    private let onStatus: (String) -> Void
+    private var devicesByName: [String: ICScannerDevice] = [:]
+    private var pendingScanDeviceName: String?
+
+    init(
+        onUpdate: @escaping ([String]) -> Void,
+        onScanFile: @escaping (URL) -> Void,
+        onStatus: @escaping (String) -> Void
+    ) {
+        self.onUpdate = onUpdate
+        self.onScanFile = onScanFile
+        self.onStatus = onStatus
+        super.init()
+        browser.delegate = self
+        browser.browsedDeviceTypeMask = ICDeviceTypeMask(
+            rawValue: ICDeviceTypeMask.scanner.rawValue | ICDeviceLocationTypeMask.local.rawValue | ICDeviceLocationTypeMask.bonjour.rawValue
+        ) ?? .scanner
+    }
+
+    func start() {
+        browser.start()
+        onUpdate(devicesByName.keys.sorted())
+    }
+
+    func requestScan(deviceName: String) {
+        guard let scanner = devicesByName[deviceName] else {
+            onStatus("Scanner \(deviceName) is no longer available")
+            return
+        }
+        scanner.delegate = self
+        pendingScanDeviceName = deviceName
+        if scanner.hasOpenSession {
+            triggerScan(on: scanner)
+        } else {
+            onStatus("Opening ImageCaptureCore session on \(deviceName)…")
+            scanner.requestOpenSession()
+        }
+    }
+
+    private func triggerScan(on scanner: ICScannerDevice) {
+        scanner.transferMode = .fileBased
+        scanner.downloadsDirectory = FileManager.default.temporaryDirectory
+        scanner.documentName = "fe-reader-scan-\(Int(Date().timeIntervalSince1970))"
+        scanner.documentUTI = UTType.pdf.identifier
+        onStatus("Scanning from \(scanner.name ?? "scanner")…")
+        scanner.requestScan()
+    }
+
+    func deviceBrowser(_ browser: ICDeviceBrowser, didAdd device: ICDevice, moreComing: Bool) {
+        if let scanner = device as? ICScannerDevice {
+            let label = scanner.name ?? "Unnamed Scanner"
+            devicesByName[label] = scanner
+        }
+        if !moreComing {
+            onUpdate(devicesByName.keys.sorted())
+        }
+    }
+
+    func deviceBrowser(_ browser: ICDeviceBrowser, didRemove device: ICDevice, moreGoing: Bool) {
+        let label = device.name ?? "Unnamed Scanner"
+        devicesByName.removeValue(forKey: label)
+        if !moreGoing {
+            onUpdate(devicesByName.keys.sorted())
+        }
+    }
+
+    func didRemove(_ device: ICDevice) {
+        let label = device.name ?? "Unnamed Scanner"
+        devicesByName.removeValue(forKey: label)
+        onUpdate(devicesByName.keys.sorted())
+    }
+
+    func device(_ device: ICDevice, didOpenSessionWithError error: (any Error)?) {
+        if let error {
+            onStatus("Scanner session error: \(error.localizedDescription)")
+            pendingScanDeviceName = nil
+            return
+        }
+        if let scanner = device as? ICScannerDevice,
+           (scanner.name ?? "Unnamed Scanner") == pendingScanDeviceName {
+            pendingScanDeviceName = nil
+            triggerScan(on: scanner)
+        }
+    }
+
+    func device(_ device: ICDevice, didCloseSessionWithError error: (any Error)?) {
+        if let error {
+            onStatus("Scanner closed with error: \(error.localizedDescription)")
+        }
+    }
+
+    func scannerDevice(_ scanner: ICScannerDevice, didScanTo url: URL) {
+        onStatus("Imported scan: \(url.lastPathComponent)")
+        onScanFile(url)
+    }
+
+    func scannerDevice(_ scanner: ICScannerDevice, didCompleteScanWithError error: (any Error)?) {
+        if let error {
+            onStatus("Scan failed: \(error.localizedDescription)")
+        }
+    }
+}
+
+#if canImport(VisionKit)
+@available(macOS 13.0, *)
+struct LiveTextOverlayRepresentable: NSViewRepresentable {
+    let image: NSImage
+
+    func makeNSView(context: Context) -> NSImageView {
+        let imageView = NSImageView(image: image)
+        imageView.imageScaling = .scaleProportionallyUpOrDown
+        let overlay = ImageAnalysisOverlayView()
+        overlay.autoresizingMask = [.width, .height]
+        overlay.frame = imageView.bounds
+        overlay.preferredInteractionTypes = [.textSelection, .dataDetectors]
+        imageView.addSubview(overlay)
+        Task {
+            let analyzer = ImageAnalyzer()
+            let config = ImageAnalyzer.Configuration([.text, .machineReadableCode])
+            if let analysis = try? await analyzer.analyze(image, orientation: .up, configuration: config) {
+                await MainActor.run {
+                    overlay.analysis = analysis
+                }
+            }
+        }
+        return imageView
+    }
+
+    func updateNSView(_ nsView: NSImageView, context: Context) {}
+}
+#endif
+
+struct LiveTextPreviewSheet: View {
+    @ObservedObject var appState: AppState
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("VisionKit Live Text & Data Detectors")
+                    .font(.headline)
+                Spacer()
+                Button("Close") { appState.showLiveTextSheet = false }
+            }
+            if let image = appState.liveTextPageImage {
+                #if canImport(VisionKit)
+                if #available(macOS 13.0, *) {
+                    LiveTextOverlayRepresentable(image: image)
+                        .frame(minWidth: 620, minHeight: 540)
+                } else {
+                    Image(nsImage: image)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(minWidth: 620, minHeight: 540)
+                }
+                #else
+                Image(nsImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(minWidth: 620, minHeight: 540)
+                #endif
+            }
+        }
+        .padding()
+    }
+}
+
+#if canImport(TipKit)
+@available(macOS 14.0, *)
+struct MarkdownAndDeskewTip: Tip {
+    var title: Text { Text("Preview Markdown & Deskew Scans") }
+    var message: Text? { Text("Drop .md files to preview & export PDFs, or use Deskew Scan to auto-crop photographed pages.") }
+    var image: Image? { Image(systemName: "doc.viewfinder") }
+}
+#endif
+
+struct MarkdownWebView: NSViewRepresentable {
+    let html: String
+    let baseURL: URL?
+
+    func makeNSView(context: Context) -> WKWebView {
+        let webView = WKWebView()
+        webView.loadHTMLString(html, baseURL: baseURL)
+        return webView
+    }
+
+    func updateNSView(_ webView: WKWebView, context: Context) {
+        webView.loadHTMLString(html, baseURL: baseURL)
+    }
+}
+
+struct MarkdownPreviewSheet: View {
+    @ObservedObject var appState: AppState
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(appState.markdownPreviewURL?.lastPathComponent ?? "Markdown Preview")
+                    .font(.headline)
+                Spacer()
+                if let url = appState.markdownPreviewURL {
+                    Button("Quick Look") { appState.previewInQuickLook(url: url) }
+                }
+                Button("Export & Open as PDF…") { appState.exportMarkdownPreviewToPDF() }
+                    .buttonStyle(.borderedProminent)
+                Button("Close") { appState.showMarkdownPreview = false }
+            }
+            MarkdownWebView(
+                html: appState.markdownPreviewHTML,
+                baseURL: appState.markdownPreviewURL?.deletingLastPathComponent()
+            )
+            .frame(minWidth: 680, minHeight: 520)
+        }
+        .padding()
+    }
+}
+
+#if canImport(PaperKit)
+@available(macOS 26.0, *)
+@MainActor
+final class PaperMarkupSession: ObservableObject {
+    weak var controller: PaperMarkupViewController?
+
+    func snapshot() async -> (Data, CGRect)? {
+        guard let markup = controller?.markup else { return nil }
+        do {
+            let data = try await markup.dataRepresentation()
+            return (data, markup.bounds)
+        } catch {
+            return nil
+        }
+    }
+}
+
+@available(macOS 26.0, *)
+struct PaperMarkupCanvas: NSViewControllerRepresentable {
+    let page: PDFPage?
+    let pageBounds: CGRect
+    let session: PaperMarkupSession
+
+    func makeNSViewController(context: Context) -> NSViewController {
+        let host = NSViewController()
+        let markup = PaperMarkup(bounds: CGRect(origin: .zero, size: pageBounds.size))
+        let controller = PaperMarkupViewController(markup: markup, supportedFeatureSet: .latest)
+        controller.isEditable = true
+        if let page {
+            let image = page.thumbnail(of: pageBounds.size, for: .mediaBox)
+            let imageView = NSImageView(image: image)
+            imageView.frame = CGRect(origin: .zero, size: pageBounds.size)
+            imageView.imageScaling = .scaleAxesIndependently
+            controller.contentView = imageView
+        }
+        session.controller = controller
+        host.addChild(controller)
+        controller.view.frame = host.view.bounds
+        controller.view.autoresizingMask = [.width, .height]
+        host.view.addSubview(controller.view)
+        return host
+    }
+
+    func updateNSViewController(_ host: NSViewController, context: Context) {
+        for child in host.children {
+            child.view.frame = host.view.bounds
+        }
+    }
+}
+
+@available(macOS 26.0, *)
+struct PaperMarkupEditorSheet: View {
+    @ObservedObject var appState: AppState
+    @Binding var isPresented: Bool
+    @StateObject private var session = PaperMarkupSession()
+    @State private var callout: String = "PaperKit callout"
+
+    private var pageBounds: CGRect {
+        appState.document.pdfDocument?
+            .page(at: appState.document.currentPageIndex)?
+            .bounds(for: .mediaBox) ?? CGRect(x: 0, y: 0, width: 612, height: 792)
+    }
+
+    var body: some View {
+        VStack(spacing: 12) {
+            HStack {
+                Text("PaperKit Vector Markup (Page \(appState.document.currentPageIndex + 1))")
+                    .font(.headline)
+                Spacer()
+                Button("Close") { isPresented = false }
+            }
+            TextField("Callout text committed with the annotation", text: $callout)
+                .textFieldStyle(.roundedBorder)
+            PaperMarkupCanvas(
+                page: appState.document.pdfDocument?.page(at: appState.document.currentPageIndex),
+                pageBounds: pageBounds,
+                session: session
+            )
+            .frame(minWidth: 680, minHeight: 520)
+            .border(Color.secondary.opacity(0.25))
+            HStack {
+                Text("Apply requires explicit review and emits a verified audit receipt.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("Commit via Patch Plan…") {
+                    Task { @MainActor in
+                        let trimmed = callout.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !trimmed.isEmpty else {
+                            appState.statusText = "PaperKit callout text is required"
+                            return
+                        }
+                        guard let (data, bounds) = await session.snapshot() else {
+                            appState.statusText = "PaperKit markup is empty or unavailable"
+                            return
+                        }
+                        isPresented = false
+                        appState.commitPaperMarkup(markupData: data, bounds: bounds, callout: trimmed)
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("fe.reader.paperkit.commit")
+            }
+        }
+        .padding()
+    }
+}
+#endif
 
 struct PencilKitMarkupSheet: View {
     @EnvironmentObject private var appState: AppState
@@ -2206,10 +3438,14 @@ struct InspectPdfIntent: AppIntent {
     static let title: LocalizedStringResource = "Inspect Local PDF"
     static let description = IntentDescription("Runs read-only Fe Reader inspection on a local PDF path.")
 
-    @Parameter(title: "PDF File Path")
+    @IntentParameter(title: "PDF File Path")
     var filePath: String
 
     func perform() async throws -> some IntentResult & ReturnsValue<String> {
+        if let result = InProcessAbiBridge.runReadOnly(.inspect, path: filePath) {
+            let output = result.status == 0 ? result.stdout : result.stderr
+            return .result(value: output)
+        }
         let result = NativeCliAdapter.run(arguments: ["inspect", filePath, "--json"])
         let output = result.exitCode == 0 ? result.stdout : result.stderr
         return .result(value: output)
@@ -2225,6 +3461,10 @@ struct FeReaderShortcuts: AppShortcutsProvider {
             systemImageName: "doc.text.magnifyingglass"
         )
     }
+}
+
+struct SignatureApplyEnvelope: Codable {
+    let prepared: PreparedSignatureOutput?
 }
 
 struct PreparedSignatureOutput: Codable {

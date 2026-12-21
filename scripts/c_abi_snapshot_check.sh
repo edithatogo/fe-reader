@@ -22,8 +22,14 @@ case "$(uname -s)" in
 esac
 
 expected_symbols=(
+  fe_reader_c_abi_accessibility_json
   fe_reader_c_abi_contract_json
+  fe_reader_c_abi_inspect_json
+  fe_reader_c_abi_lab_inspect_json
+  fe_reader_c_abi_metadata_json
+  fe_reader_c_abi_metadata_scrub_plan_json
   fe_reader_c_abi_plan_noop_contract
+  fe_reader_c_abi_string_free
   fe_reader_c_abi_supports_apply
   fe_reader_c_abi_supports_plan_only
   fe_reader_c_abi_version_major

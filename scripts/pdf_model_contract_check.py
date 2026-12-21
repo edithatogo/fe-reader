@@ -46,10 +46,8 @@ def inspect(path: str) -> dict[str, object]:
 
 
 def validate_with_jsonschema(instance: object, schema: object) -> None:
-    try:
-        import jsonschema  # type: ignore
-    except Exception:
-        return
+    import jsonschema  # type: ignore
+
     jsonschema.validate(instance=instance, schema=schema)
 
 

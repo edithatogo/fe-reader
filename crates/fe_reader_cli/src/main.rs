@@ -105,6 +105,34 @@ enum Command {
         #[command(subcommand)]
         command: LabCommand,
     },
+    /// Render a PDF page to PNG using the pure-Rust hayro renderer.
+    Render {
+        /// Path to a PDF file.
+        path: String,
+        /// Zero-based page index.
+        #[arg(long, default_value_t = 0)]
+        page: u32,
+        /// Scale multiplier.
+        #[arg(long, default_value_t = 1.0)]
+        scale: f32,
+        /// Optional output PNG path.
+        #[arg(long)]
+        out: Option<String>,
+        /// Emit JSON output.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Extract deterministic text spans from a PDF without mutating it.
+    ExtractText {
+        /// Path to a PDF file.
+        path: String,
+        /// Optional zero-based page index filter.
+        #[arg(long)]
+        page: Option<u32>,
+        /// Emit JSON output.
+        #[arg(long)]
+        json: bool,
+    },
     /// Search extracted text with deterministic literal matching.
     Search {
         /// Path to a PDF file.
@@ -244,6 +272,12 @@ enum Command {
         /// Reserved `/Contents` byte capacity.
         #[arg(long, default_value_t = 4096)]
         reserve_bytes: usize,
+        /// Approved patch plan identifier.
+        #[arg(long)]
+        plan_id: String,
+        /// SHA-256 of the exact input approved by the plan.
+        #[arg(long)]
+        expected_sha256: String,
         /// Explicit approval token.
         #[arg(long)]
         approval_token: String,
@@ -264,6 +298,12 @@ enum Command {
         /// Hex-encoded DER CMS/PKCS#7 bytes.
         #[arg(long)]
         cms_hex: String,
+        /// Approved patch plan identifier.
+        #[arg(long)]
+        plan_id: String,
+        /// SHA-256 of the exact input approved by the plan.
+        #[arg(long)]
+        expected_sha256: String,
         /// Explicit approval token.
         #[arg(long)]
         approval_token: String,
@@ -367,6 +407,12 @@ enum Command {
         /// Explicit approval token required to apply the mutation.
         #[arg(long)]
         approval_token: String,
+        /// Approved patch plan identifier recorded in the audit receipt.
+        #[arg(long, default_value = "cli-annotate")]
+        plan_id: String,
+        /// Optional PaperKit markup payload preserved on the annotation.
+        #[arg(long)]
+        markup_file: Option<String>,
         /// Optional 64-hex Ed25519 secret key used to sign the receipt envelope.
         #[arg(long)]
         sign_key_hex: Option<String>,
@@ -508,6 +554,14 @@ enum LabCommand {
         /// Path to the associated receipt or plan artifact.
         #[arg(long)]
         receipt: String,
+        /// Emit JSON output.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Run read-only PDF Engineering Lab and dangerous-action inspection.
+    Summary {
+        /// Path to a PDF file.
+        path: String,
         /// Emit JSON output.
         #[arg(long)]
         json: bool,
@@ -914,6 +968,25 @@ fn run_cli() -> Result<()> {
             }
         },
         Command::Lab { command } => match command {
+            LabCommand::Summary { path, json } => {
+                let report = fe_reader_pdf_model::inspect_pdf_lab_path(&path)?;
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&report)?);
+                } else {
+                    println!(
+                        "objects={} pages={} dangerous_actions={}",
+                        report.object_count,
+                        report.page_count,
+                        report.dangerous_actions.len()
+                    );
+                    for finding in &report.dangerous_actions {
+                        println!(
+                            "finding object={} kind={:?} key={}",
+                            finding.object_id, finding.kind, finding.key
+                        );
+                    }
+                }
+            }
             LabCommand::Inspect { path, json } => {
                 let summary = fe_reader_pdf_model::sniff_pdf_path(&path)?;
                 let lab = fe_reader_pdf_model::inspect_lab_path(&path)?;
@@ -1343,24 +1416,33 @@ fn run_cli() -> Result<()> {
             signer,
             reason,
             reserve_bytes,
+            plan_id,
+            expected_sha256,
             approval_token,
             json,
         } => {
-            if approval_token.trim().is_empty() {
-                bail!("approval_token is required");
-            }
-            let input = std::fs::read(&path)?;
-            let prep = fe_reader_pdf_model::prepare_signature_placeholder_bytes(
-                &input,
-                &signer,
-                reason.as_deref(),
-                reserve_bytes,
-            )?;
-            std::fs::write(&output, &prep.prepared_bytes)?;
+            let response =
+                WorkflowFacade::apply_signature(fe_reader_facade::FacadeSignatureRequest {
+                    source: OperationSource::Cli,
+                    input_path: path.into(),
+                    output_path: output.clone().into(),
+                    expected_sha256_hex: expected_sha256,
+                    plan_id,
+                    approval_token,
+                    operation: fe_reader_facade::FacadeSignatureOperation::Prepare {
+                        signer_name: signer,
+                        reason,
+                        reserve_bytes,
+                    },
+                })?;
             if json {
-                println!("{}", serde_json::to_string_pretty(&prep)?);
+                println!("{}", serde_json::to_string_pretty(&response)?);
             } else {
-                println!("prepared={output} byte_range={:?}", prep.byte_range);
+                if let Some(prepared) = &response.prepared {
+                    println!("prepared={output} byte_range={:?}", prepared.byte_range);
+                }
+                println!("journal={}", response.journal_path.display());
+                println!("receipt={}", serde_json::to_string(&response.receipt)?);
             }
         }
         Command::SignFinalize {
@@ -1368,12 +1450,11 @@ fn run_cli() -> Result<()> {
             output,
             byte_range,
             cms_hex,
+            plan_id,
+            expected_sha256,
             approval_token,
             json,
         } => {
-            if approval_token.trim().is_empty() {
-                bail!("approval_token is required");
-            }
             let parts: Vec<u64> = byte_range
                 .split(',')
                 .map(|s| s.trim().parse::<u64>())
@@ -1385,28 +1466,28 @@ fn run_cli() -> Result<()> {
                 .step_by(2)
                 .map(|i| u8::from_str_radix(cms_hex.get(i..i + 2).unwrap_or("zz"), 16))
                 .collect::<std::result::Result<Vec<u8>, _>>()?;
-            let prepared = std::fs::read(&path)?;
-            let signed = fe_reader_pdf_model::finalize_signature_bytes(
-                &prepared,
-                [parts[0], parts[1], parts[2], parts[3]],
-                &cms_der,
-            )?;
-            let mut tmp = PathBuf::from(&output).into_os_string();
-            tmp.push(format!(".{}.fe-tmp", std::process::id()));
-            let tmp_path = PathBuf::from(&tmp);
-            std::fs::write(&tmp_path, &signed)?;
-            if let Err(err) = std::fs::rename(&tmp_path, &output) {
-                let _ = std::fs::remove_file(&tmp_path);
-                return Err(err.into());
-            }
-            let report = fe_reader_pdf_model::inspect_signatures_bytes(&signed)?;
+            let response =
+                WorkflowFacade::apply_signature(fe_reader_facade::FacadeSignatureRequest {
+                    source: OperationSource::Cli,
+                    input_path: path.into(),
+                    output_path: output.clone().into(),
+                    expected_sha256_hex: expected_sha256,
+                    plan_id,
+                    approval_token,
+                    operation: fe_reader_facade::FacadeSignatureOperation::Finalize {
+                        byte_range: [parts[0], parts[1], parts[2], parts[3]],
+                        cms_der,
+                    },
+                })?;
             if json {
-                println!("{}", serde_json::to_string_pretty(&report)?);
+                println!("{}", serde_json::to_string_pretty(&response)?);
             } else {
                 println!(
-                    "signed={output} signatures={} intact={}",
-                    report.signature_count, report.all_byte_ranges_intact
+                    "signed={output} signatures={}",
+                    response.signatures.signature_count
                 );
+                println!("journal={}", response.journal_path.display());
+                println!("receipt={}", serde_json::to_string(&response.receipt)?);
             }
         }
         Command::ExtractAttachment {
@@ -1539,11 +1620,18 @@ fn run_cli() -> Result<()> {
             contents,
             rect,
             approval_token,
+            plan_id,
+            markup_file,
             sign_key_hex,
             json,
         } => {
             let summary = WorkflowFacade::inspect(&path)?;
             let sign_key_bytes = parse_sign_key_hex(sign_key_hex)?;
+            let paper_markup = markup_file
+                .as_deref()
+                .map(std::fs::read)
+                .transpose()
+                .map_err(|err| anyhow::anyhow!("failed to read --markup-file: {err}"))?;
             let coords: Vec<f64> = rect
                 .split(',')
                 .map(|s| s.trim().parse::<f64>())
@@ -1557,13 +1645,14 @@ fn run_cli() -> Result<()> {
                     input_path: PathBuf::from(&path),
                     output_path: PathBuf::from(&output),
                     expected_sha256_hex: summary.fingerprint.sha256_hex,
-                    plan_id: "cli-annotate".into(),
+                    plan_id,
                     approval_token,
                     page_index: page,
                     subtype,
                     contents,
                     rect: [coords[0], coords[1], coords[2], coords[3]],
                     write_mode: fe_reader_core::WriteMode::FullRewrite,
+                    paper_markup,
                     sign_key_bytes,
                 })?;
             if json {
@@ -1665,6 +1754,61 @@ fn run_cli() -> Result<()> {
                     res.optimization_receipt.objects_removed,
                     res.optimization_receipt.streams_deduplicated
                 );
+            }
+        }
+        Command::Render {
+            path,
+            page,
+            scale,
+            out,
+            json,
+        } => {
+            let rendered = fe_reader_render::render_pdf_path_png(
+                &path,
+                fe_reader_pdf_model::PageIndex(page),
+                scale,
+            )?;
+            let sha256_hex = fe_reader_core::sha256_hex(&rendered.png_bytes);
+            if let Some(out_path) = &out {
+                use std::io::Write;
+                let mut file = std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(out_path)?;
+                file.write_all(&rendered.png_bytes)?;
+            }
+            if json {
+                let value = serde_json::json!({
+                    "page_index": rendered.page_index.0,
+                    "width": rendered.width,
+                    "height": rendered.height,
+                    "png_bytes": rendered.png_bytes.len(),
+                    "sha256_hex": sha256_hex,
+                    "output_path": out,
+                });
+                println!("{}", serde_json::to_string_pretty(&value)?);
+            } else {
+                println!(
+                    "rendered page={} size={}x{} png_bytes={} sha256={}",
+                    rendered.page_index.0,
+                    rendered.width,
+                    rendered.height,
+                    rendered.png_bytes.len(),
+                    sha256_hex
+                );
+            }
+        }
+        Command::ExtractText { path, page, json } => {
+            let mut spans = fe_reader_pdf_model::extract_text_spans_from_path(&path)?;
+            if let Some(page_filter) = page {
+                spans.retain(|span| span.page_index.0 == page_filter);
+            }
+            if json {
+                println!("{}", serde_json::to_string_pretty(&spans)?);
+            } else {
+                for span in &spans {
+                    println!("page {}: {}", span.page_index.0, span.text);
+                }
             }
         }
     }
@@ -1791,5 +1935,146 @@ mod tests {
             parse_pdf_active_content_kind("submit-form").unwrap(),
             PdfActiveContentKind::SubmitForm
         );
+    }
+
+    #[test]
+    fn format_page_count_handles_known_and_unknown() {
+        assert_eq!(format_page_count(Some(3)), "3");
+        assert_eq!(format_page_count(None), "unknown");
+    }
+
+    #[test]
+    fn parse_policy_action_accepts_known_actions_and_rejects_unknown() {
+        assert_eq!(parse_policy_action("read").unwrap(), PolicyAction::Read);
+        assert_eq!(
+            parse_policy_action("plan").unwrap(),
+            PolicyAction::PlanMutation
+        );
+        assert_eq!(
+            parse_policy_action("apply").unwrap(),
+            PolicyAction::ApplyMutation
+        );
+        assert_eq!(parse_policy_action("export").unwrap(), PolicyAction::Export);
+        assert_eq!(
+            parse_policy_action("external-tool").unwrap(),
+            PolicyAction::RunExternalTool
+        );
+        assert_eq!(
+            parse_policy_action("automation").unwrap(),
+            PolicyAction::UseAutomation
+        );
+        assert_eq!(
+            parse_policy_action("plugin").unwrap(),
+            PolicyAction::LoadPlugin
+        );
+        assert_eq!(
+            parse_policy_action("network").unwrap(),
+            PolicyAction::NetworkAccess
+        );
+        assert!(parse_policy_action("unknown-action").is_err());
+    }
+
+    #[test]
+    fn cli_parses_wave1_read_only_subcommands() {
+        assert!(matches!(
+            Cli::try_parse_from([
+                "fe-reader",
+                "render",
+                "a.pdf",
+                "--page",
+                "1",
+                "--scale",
+                "2.0",
+                "--json"
+            ])
+            .unwrap()
+            .command,
+            Command::Render {
+                page: 1,
+                json: true,
+                ..
+            }
+        ));
+        assert!(matches!(
+            Cli::try_parse_from([
+                "fe-reader",
+                "extract-text",
+                "a.pdf",
+                "--page",
+                "0",
+                "--json"
+            ])
+            .unwrap()
+            .command,
+            Command::ExtractText {
+                page: Some(0),
+                json: true,
+                ..
+            }
+        ));
+        assert!(matches!(
+            Cli::try_parse_from([
+                "fe-reader",
+                "search",
+                "a.pdf",
+                "hello",
+                "--case-sensitive",
+                "--json"
+            ])
+            .unwrap()
+            .command,
+            Command::Search {
+                case_sensitive: true,
+                json: true,
+                ..
+            }
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["fe-reader", "lab", "summary", "a.pdf", "--json"])
+                .unwrap()
+                .command,
+            Command::Lab {
+                command: LabCommand::Summary { json: true, .. }
+            }
+        ));
+    }
+    #[test]
+    fn signing_cli_requires_the_plan_and_approved_document_hash() {
+        assert!(
+            Cli::try_parse_from([
+                "fe-reader",
+                "sign-prepare",
+                "a.pdf",
+                "--out",
+                "prepared.pdf",
+                "--signer",
+                "Signer",
+                "--approval-token",
+                "approved",
+            ])
+            .is_err()
+        );
+        assert!(
+            Cli::try_parse_from([
+                "fe-reader",
+                "sign-finalize",
+                "prepared.pdf",
+                "--out",
+                "signed.pdf",
+                "--byte-range",
+                "0,1,2,3",
+                "--cms-hex",
+                "3003020101",
+                "--approval-token",
+                "approved",
+            ])
+            .is_err()
+        );
+        assert!(matches!(Cli::try_parse_from([
+            "fe-reader", "sign-prepare", "a.pdf", "--out", "prepared.pdf",
+            "--signer", "Signer", "--approval-token", "approved", "--plan-id", "plan-1",
+            "--expected-sha256", "approved-input-hash",
+        ]).unwrap().command, Command::SignPrepare { plan_id, expected_sha256, .. }
+            if plan_id == "plan-1" && expected_sha256 == "approved-input-hash"));
     }
 }

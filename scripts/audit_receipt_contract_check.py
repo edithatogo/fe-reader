@@ -76,10 +76,7 @@ def require_snapshot() -> None:
 
 
 def require_schema_sample() -> None:
-    try:
-        import jsonschema  # type: ignore
-    except Exception:
-        return
+    import jsonschema  # type: ignore
 
     schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
     sample = {

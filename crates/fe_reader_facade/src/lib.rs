@@ -24,6 +24,9 @@ use fe_reader_storage::SignedReceiptEnvelope;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
+mod signatures;
+pub use signatures::*;
+
 /// Facade errors.
 #[derive(Debug, thiserror::Error)]
 pub enum FacadeError {
@@ -123,6 +126,12 @@ pub const OPERATION_CATALOG: &[FacadeOperationSpec] = &[
         RiskLevel::DocumentMutation,
         true,
         "Apply an approved metadata update",
+    ),
+    op(
+        "fe.workflow.signature_apply",
+        RiskLevel::DocumentMutation,
+        true,
+        "Prepare or finalize an approved PDF signature",
     ),
     op(
         "fe.workflow.receipt_verify",
@@ -639,6 +648,7 @@ impl WorkflowFacade {
                 contents: request.contents,
                 rect: request.rect,
                 write_mode: request.write_mode,
+                paper_markup: request.paper_markup,
             },
         )
         .map_err(|e| FacadeError::Failed(e.to_string()))?;
@@ -806,6 +816,8 @@ pub struct FacadeAnnotationApplyRequest {
     pub rect: [f64; 4],
     /// Persistence strategy.
     pub write_mode: WriteMode,
+    /// Optional PaperKit markup payload preserved on the annotation.
+    pub paper_markup: Option<Vec<u8>>,
     /// Optional 32-byte Ed25519 key for signing the receipt envelope.
     pub sign_key_bytes: Option<[u8; 32]>,
 }
@@ -919,10 +931,11 @@ mod tests {
 
     #[test]
     fn catalog_lists_stable_ids_and_only_apply_mutates() {
-        assert_eq!(OPERATION_CATALOG.len(), 11);
+        assert_eq!(OPERATION_CATALOG.len(), 12);
         let mutating: Vec<_> = OPERATION_CATALOG.iter().filter(|o| o.mutating).collect();
-        assert_eq!(mutating.len(), 1);
+        assert_eq!(mutating.len(), 2);
         assert_eq!(mutating[0].operation_id, "fe.workflow.metadata_apply");
+        assert_eq!(mutating[1].operation_id, "fe.workflow.signature_apply");
     }
 
     #[test]

@@ -30,6 +30,12 @@ surfaces:
   cli:
     stability: preview
     schema: schemas/pdf-document-summary.schema.json
+  supply_chain:
+    stability: preview
+    snapshot: contracts/snapshots/security/supply-chain.preview.json
+    deny_config: deny.toml
+    vet_config: supply-chain/config.toml
+    mutation_policy: advisory_during_bootstrap_release_blocking_for_public_channels
   pdf_model:
     stability: preview
     test: cargo test -p fe_reader_pdf_model

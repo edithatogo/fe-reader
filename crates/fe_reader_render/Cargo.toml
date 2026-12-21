@@ -6,7 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-anyhow.workspace = true
 serde.workspace = true
 thiserror.workspace = true
+hayro.workspace = true
 fe_reader_pdf_model = { path = "../fe_reader_pdf_model" }

@@ -33,7 +33,8 @@ jobs:
       - run: cargo run -p fe_reader_cli -- doctor
       - run: cargo check -p fe_reader_cli --target x86_64-apple-darwin
       - run: python3 scripts/macos_ui_conformance_check.py
-      - run: swiftc -warnings-as-errors -parse-as-library -framework AppKit -framework CryptoKit -framework Foundation -framework PDFKit -o /tmp/fe-reader-ci-check native/macos/FeReaderNativeApp.swift
+      - run: swift test --package-path native/macos
+      - run: swiftc -warnings-as-errors -parse-as-library -module-name FeReader -framework AppKit -framework CryptoKit -framework Foundation -framework PDFKit -framework Security -framework WebKit -o /tmp/fe-reader-ci-check native/macos/Sources/FeReaderShared/*.swift native/macos/FeReaderNativeApp.swift
 
   windows:
     runs-on: windows-latest
@@ -57,12 +58,20 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable # ALLOW_VERSION_TAGS_DURING_BOOTSTRAP
         with:
           targets: x86_64-linux-android
+      - name: Enable hosted Android KVM access
+        run: |
+          test -c /dev/kvm
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -r /dev/kvm && test -w /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2 # ALLOW_VERSION_TAGS_DURING_BOOTSTRAP
         with:
           api-level: 34
           target: default
           arch: x86_64
           profile: pixel_6
+          disable-linux-hw-accel: false
           disable-animations: true
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: FE_ANDROID_EMULATOR_MANAGED=1 FE_ANDROID_TARGET=x86_64-linux-android bash scripts/android_emulator_smoke.sh
@@ -82,3 +91,5 @@ jobs:
           targets: aarch64-apple-ios-sim
       - run: python3 scripts/mobile_smoke_bindings_check.py
       - run: cargo check -p fe_reader_uniffi --target aarch64-apple-ios-sim
+      - run: xcrun --sdk iphonesimulator swiftc -typecheck -warnings-as-errors -target arm64-apple-ios17.0-simulator native/macos/Sources/FeReaderShared/*.swift
+      - run: xcrun --sdk iphonesimulator swiftc -typecheck -warnings-as-errors -target arm64-apple-ios17.0-simulator native/ios/FeReaderMobileShell.swift

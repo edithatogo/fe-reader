@@ -92,9 +92,14 @@ public final class SavedRecentRecord {
     public func resolveSecurityScopedURL() -> URL? {
         guard let bookmarkData else { return URL(fileURLWithPath: path) }
         var isStale = false
+        #if os(macOS)
+        let options: URL.BookmarkResolutionOptions = [.withSecurityScope]
+        #else
+        let options: URL.BookmarkResolutionOptions = []
+        #endif
         return try? URL(
             resolvingBookmarkData: bookmarkData,
-            options: [.withSecurityScope],
+            options: options,
             relativeTo: nil,
             bookmarkDataIsStale: &isStale
         )
@@ -102,7 +107,7 @@ public final class SavedRecentRecord {
 }
 
 /// Local-only SwiftData store for recent documents (zero cloud sync).
-@available(macOS 14.0, *)
+@available(macOS 14.0, iOS 17.0, *)
 @MainActor
 public enum SwiftDataRecentsStore {
     public static func makeContainer(inMemory: Bool = false) throws -> ModelContainer {
@@ -126,8 +131,13 @@ public enum SwiftDataRecentsStore {
         let descriptor = FetchDescriptor<SavedRecentRecord>(
             predicate: #Predicate { $0.path == path }
         )
+        #if os(macOS)
+        let bookmarkOptions: URL.BookmarkCreationOptions = [.withSecurityScope]
+        #else
+        let bookmarkOptions: URL.BookmarkCreationOptions = [.minimalBookmark]
+        #endif
         let bookmark = securityScopedBookmark ?? (try? URL(fileURLWithPath: path).bookmarkData(
-            options: [.withSecurityScope],
+            options: bookmarkOptions,
             includingResourceValuesForKeys: nil,
             relativeTo: nil
         ))

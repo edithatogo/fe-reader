@@ -22,7 +22,7 @@ Core
 |---|---|---|
 | `fe_reader_core` | Operation intents, patch plans, risk policy, write modes, audit receipts | Pure Rust, no platform/UI dependencies |
 | `fe_reader_pdf_model` | PDF model types, page geometry, boxes, spans, object references | Pure types; preserves unknown features |
-| `fe_reader_render` | Rendering traits, tile requests, bitmap abstractions | No PDFium dependency |
+| `fe_reader_render` | Rendering traits, tile requests, bitmap abstractions, and pure-Rust `hayro` PNG rendering | No PDFium dependency |
 | `fe_reader_render_pdfium` | PDFium adapter for production rendering | Isolated FFI boundary |
 | `fe_reader_render_gpu` | Optional GPU compositing/vector acceleration experiments | Later-wave crate |
 | `fe_reader_metadata` | Document info, XMP, scrub/preserve/provenance modes | Standards-aware |
@@ -71,6 +71,12 @@ Every automation surface must produce `FeOperationIntent`. No direct mutation pa
 ## Platform rule
 
 OS integrations are implemented in adapters. `fe_reader_core` must not import platform crates or call OS APIs.
+
+## Cross-platform engine & UI rule
+
+- One shared deterministic Rust PDF engine across macOS, Windows, Linux, Android, and iOS (see `docs/adr/0011-shared-engine-and-ui-shell-strategy.json`); do not split core PDF parsing or redaction across per-OS native engines.
+- One shared UI shell (`Tauri v2 + Svelte + EmbedPDF`) for 5-OS feature parity and WCAG 2.2 accessibility, paired with thin native wrappers for OS hooks (`fe_reader_uniffi`, `fe_reader_c_abi`).
+- Keep the Cargo workspace lean: add crates and dependencies only when an implementation uses them (no empty placeholder crates or speculative Cargo dependencies).
 
 ## Intelligence rule
 
