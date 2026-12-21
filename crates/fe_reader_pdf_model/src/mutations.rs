@@ -441,13 +441,7 @@ pub fn apply_annotation_bytes(
     );
     annot.set(
         b"Rect".to_vec(),
-        Object::Array(
-            request
-                .rect
-                .iter()
-                .map(|&v| Object::Real(v))
-                .collect(),
-        ),
+        Object::Array(request.rect.iter().map(|&v| Object::Real(v)).collect()),
     );
     annot.set(
         b"Contents".to_vec(),
