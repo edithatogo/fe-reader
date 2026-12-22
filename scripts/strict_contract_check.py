@@ -15,7 +15,7 @@ def reviewed_conflict_observer(workflow: Path, body: str) -> bool:
     """Allow only ADR-0013's reviewed caller and retained immutable source."""
     if workflow.name != 'merge-conflict-reconcile.yml':
         return False
-    caller_sha256 = 'd9b2339cc4e9619f1542b62dae92c6a7e89870399ecba4f3d65b1a19735e8452'
+    caller_sha256 = '96f1ae4f6bf9ba7517c459e6d57df909ed51cbf7f206137dbe0883ce5fe0fb25'
     if hashlib.sha256(body.encode('utf-8')).hexdigest() != caller_sha256:
         return False
     adr = ROOT / 'docs/adr/0013-source-pinned-conflict-observer.json'
@@ -45,10 +45,10 @@ def reviewed_conflict_observer(workflow: Path, body: str) -> bool:
         identity = {key: value for key, value in source.items() if key != 'content'}
         if identity != {
             'repository': 'edithatogo/repository-standards',
-            'revision': '815472862ddc38564816363f1d7d98a9a83306dd',
+            'revision': '3723466f0686592669a08f1d5f0df8f0b5e0cfa0',
             'path': '.github/workflows/reusable-merge-conflict-reconcile.yml',
-            'git_blob': '8f05c4e0f48445c1c45da0027a9f3541a2dd49f2',
-            'sha256': '6d88a693cd681cbe03b426679deb68c1b780948c87e8467931eca636a46c90a4',
+            'git_blob': 'd63877df190fcf1fc0ab3e91d91c70144d552582',
+            'sha256': '742ec8df3eca6ccb9685eab3995240d61cd003f0597d277c05e56e9ebff90653',
             'timeout_minutes': 12,
         }:
             return False
