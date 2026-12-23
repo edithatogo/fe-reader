@@ -76,7 +76,7 @@ image = "0.25"
 
 # Benchmarking/profiling
 iai-callgrind = "0.16.1"
-mimalloc = "0.1.50"
+mimalloc = "3.0.0"
 proptest = "1.12"
 
 # Persistence & cryptographic provenance (adapters only)
