@@ -65,3 +65,5 @@ Every track must finish with:
 9. GitHub Actions passing for the final SHA before claiming the track is complete.
 
 Do not auto-proceed through unresolved high-risk failures. Do auto-proceed through review, fixes, validation, notes, pushes, and archive cleanup when the remaining work is deterministic.
+
+Before starting work, fetch the current remote base and inspect overlapping pull requests. Maintain one dependency-update bot per package ecosystem to avoid duplicate update branches.

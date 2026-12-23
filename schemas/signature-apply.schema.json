@@ -1,0 +1,190 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fereader.org/schemas/signature-apply.schema.json",
+  "title": "SignatureApplyResponse",
+  "type": "object",
+  "required": [
+    "operation_id",
+    "plan",
+    "receipt",
+    "journal_path",
+    "prepared",
+    "signatures"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "operation_id": {
+      "const": "fe.workflow.signature_apply"
+    },
+    "plan": {
+      "$ref": "https://fereader.org/schemas/patch-plan.schema.json"
+    },
+    "receipt": {
+      "$ref": "https://fereader.org/schemas/audit-receipt.schema.json"
+    },
+    "journal_path": {
+      "type": "string",
+      "minLength": 1
+    },
+    "prepared": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "required": [
+            "byte_range",
+            "signed_data_hex",
+            "reserved_bytes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "byte_range": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "minItems": 4,
+              "maxItems": 4
+            },
+            "signed_data_hex": {
+              "type": "string",
+              "pattern": "^[a-f0-9]*$"
+            },
+            "reserved_bytes": {
+              "type": "integer",
+              "minimum": 64,
+              "maximum": 1048576
+            }
+          }
+        }
+      ]
+    },
+    "signatures": {
+      "type": "object",
+      "required": [
+        "signature_count",
+        "all_byte_ranges_intact",
+        "signatures",
+        "warnings"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "signature_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "all_byte_ranges_intact": {
+          "type": "boolean"
+        },
+        "signatures": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "object_id",
+              "signer_name",
+              "reason",
+              "location",
+              "signing_time",
+              "filter",
+              "sub_filter",
+              "byte_range",
+              "byte_range_valid",
+              "byte_range_covers_file_end",
+              "signed_bytes_sha256",
+              "cms_pkcs7_hex"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "object_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "signer_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "location": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "signing_time": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "filter": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "sub_filter": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "byte_range": {
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "minItems": 4,
+                    "maxItems": 4
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "byte_range_valid": {
+                "type": "boolean"
+              },
+              "byte_range_covers_file_end": {
+                "type": "boolean"
+              },
+              "signed_bytes_sha256": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "cms_pkcs7_hex": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^[a-f0-9]*$"
+              }
+            }
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}
