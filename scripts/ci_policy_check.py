@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import hashlib
 from pathlib import Path
 import re
 import sys
@@ -7,7 +8,11 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 failures = []
 workflow_dir = ROOT / '.github' / 'workflows'
+# Track AM: review the entire owner-only caller again before changing either pin.
+MAINTENANCE_CALLER = 'local-agent-maintenance.yml'
+MAINTENANCE_SHA256 = '5a31959aa1f7389fda66eb0a5a4b13a15148f5efb52bc1d5f1b84a2a9573a9e9'
 required_names = {
+    MAINTENANCE_CALLER,
     '00-pr-contracts.yml',
     '01-rust-stable.yml',
     '02-security-supply-chain.yml',
@@ -40,7 +45,10 @@ for wf in workflow_dir.glob('*.yml'):
             failures.append(f'{wf.name} action use must be SHA pinned or carry bootstrap marker: {uses_ref}')
     if 'id-token: write' in txt and 'attest' not in txt and 'release' in wf.name:
         failures.append(f'{wf.name} grants id-token without attestation step')
-    if 'contents: write' in txt and 'release' not in wf.name:
+    if wf.name == MAINTENANCE_CALLER:
+        if wf.is_symlink() or hashlib.sha256(txt.encode('utf-8')).hexdigest() != MAINTENANCE_SHA256:
+            failures.append(f'{wf.name} differs from the reviewed maintenance caller')
+    elif 'contents: write' in txt and 'release' not in wf.name:
         failures.append(f'{wf.name} has contents: write outside release workflow')
     for forbidden_permission in ['actions: write', 'checks: write', 'packages: write']:
         if forbidden_permission in txt:
