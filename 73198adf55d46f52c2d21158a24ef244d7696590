@@ -1,0 +1,6 @@
+Conductor-Track: track-AM-repository-ci-cd
+Conductor-Phase: owner-maintenance-20261228
+Conductor-Task: AM-MC03
+Review: conductor-review passed
+Validation: CI policy, strict contracts, repository CI/CD, schemas, ADRs, architecture, lifecycle, actionlint, 18 isolated caller policy cases, contributor links
+CI: pending
