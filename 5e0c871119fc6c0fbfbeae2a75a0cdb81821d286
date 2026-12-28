@@ -1,0 +1,6 @@
+Conductor-Track: track-AM-repository-ci-cd
+Conductor-Phase: owner-maintenance-20261228
+Conductor-Task: AM-MC02, AM-MC03
+Review: conductor-review passed
+Validation: CI policy, strict contracts, repository CI/CD, schemas, ADRs, architecture, lifecycle, actionlint, 18 isolated caller policy cases
+CI: PR #105 passed checks at 73198adf55d46f52c2d21158a24ef244d7696590, default push evidence separate
