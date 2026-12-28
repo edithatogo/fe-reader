@@ -58,6 +58,26 @@ For phase-level work:
 bash scripts/conductor_phase_gate.sh --phase <phase-id> --auto-fix
 ```
 
+### Owner maintenance on a public branch
+
+For a public software change, the owner can run
+[Local agent maintenance](.github/workflows/local-agent-maintenance.yml)
+from the default branch. Start with a preview. Give the task a small scope
+and an acceptance check. Use synthetic examples. Never paste PDFs, document
+contents, private findings or credentials into an assignment.
+
+- For a conflict or failing PR, supply both revisions and the expected
+  result. Use `merge-conflict` or `ci-repair`.
+- For a quality, safety, privacy or issue fix, use `fix` with a public
+  reproduction. Use `docs` for documentation.
+- For a ready Conductor task, use `maintenance` with its track ID, permitted
+  files and required tests.
+
+Review the patch and CI policy checks. To request a new candidate branch,
+turn off `dry_run` and turn on `allow_write_branch`. Review the new result
+again before opening a PR. The integrator remains responsible for merges,
+issue closure and verified track completion. Follow the [Track AM checks and rollback procedure](conductor/tracks/track-AM-repository-ci-cd/owner-maintenance-20261228.md).
+
 ## Certificate of Origin
 
 Fe Reader currently uses a lightweight contributor statement rather than a CLA.
